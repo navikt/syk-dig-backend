@@ -8,7 +8,6 @@ import no.nav.sykdig.generated.types.Journalpost
 import no.nav.sykdig.generated.types.JournalpostResult
 import no.nav.sykdig.generated.types.JournalpostStatus
 import no.nav.sykdig.generated.types.JournalpostStatusEnum
-import no.nav.sykdig.nasjonal.mapping.NasjonalSykmeldingMapper
 import no.nav.sykdig.nasjonal.models.FerdigstillRegistrering
 import no.nav.sykdig.pdl.PersonService
 import no.nav.sykdig.saf.SafJournalpostService
@@ -19,12 +18,11 @@ import no.nav.sykdig.saf.graphql.Type
 import no.nav.sykdig.shared.LoggingMeta
 import no.nav.sykdig.shared.Periode
 import no.nav.sykdig.shared.applog
+import no.nav.sykdig.shared.config.currentUser
 import no.nav.sykdig.shared.metrics.MetricRegister
 import no.nav.sykdig.shared.securelog
 import no.nav.sykdig.utenlandsk.db.JournalpostSykmeldingRepository
-import org.springframework.stereotype.Service
 
-@Service
 class JournalpostService(
     private val sykmeldingService: SykmeldingService,
     private val personService: PersonService,
@@ -33,14 +31,13 @@ class JournalpostService(
     private val metricRegister: MetricRegister,
     private val safJournalpostService: SafJournalpostService,
     private val dokarkivClient: DokarkivClient,
-    private val nasjonalSykmeldingMapper: NasjonalSykmeldingMapper,
 ) {
     companion object {
         private val securelog = securelog()
         private val log = applog()
     }
 
-    fun createSykmeldingFromJournalpost(
+    suspend fun createSykmeldingFromJournalpost(
         journalpost: SafJournalpost,
         journalpostId: String,
         isNorsk: Boolean,
@@ -89,7 +86,7 @@ class JournalpostService(
                 journalpostId,
                 fnr,
                 aktorId,
-                nasjonalSykmeldingMapper.getNavEmail(),
+                currentUser().username,
             )
 
         securelog.info(
@@ -110,7 +107,7 @@ class JournalpostService(
         )
     }
 
-    fun getJournalpostResult(
+    suspend fun getJournalpostResult(
         journalpost: SafJournalpost,
         journalpostId: String,
     ): JournalpostResult {
@@ -175,7 +172,7 @@ class JournalpostService(
         }
     }
 
-    fun isSykmeldingCreated(id: String): Boolean {
+    suspend fun isSykmeldingCreated(id: String): Boolean {
         return journalpostSykmeldingRepository.getJournalpostSykmelding(id) != null
     }
 

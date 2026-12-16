@@ -1,57 +1,23 @@
 package no.nav.sykdig.utenlandsk.poststed
 
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
 import java.net.InetAddress
-import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.jsonMapper
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpMethod
-import org.springframework.http.HttpStatus
-import org.springframework.stereotype.Component
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.util.UriComponentsBuilder
 
-@Component
-class LeaderElection(
-    private val plainTextUtf8RestTemplate: RestTemplate,
-    @Value("\${elector.path}") private val electorPath: String,
-) {
-    val log = applog()
-
-    fun isLeader(): Boolean {
-        if (electorPath == "dont_look_for_leader") {
-            log.info("Ser ikke etter leader, returnerer at jeg er leader")
-            return true
+class LeaderElection(private val http: HttpClient, private val electorPath: String) {
+    suspend fun isLeader(): Boolean {
+        if (electorPath == "dont_look_for_leader") return true
+        val url = if ("://" in electorPath) electorPath else "http://$electorPath"
+        val response = http.get(url)
+        check(response.status == HttpStatusCode.OK) {
+            "Kall mot elector feiler med HTTP-${response.status}"
         }
-        return isPodLeader()
+        val leader = jsonMapper.readValue(response.bodyAsText(), Leader::class.java)
+        return leader.name == InetAddress.getLocalHost().hostName
     }
 
-    private fun isPodLeader(): Boolean {
-        val hostname: String = InetAddress.getLocalHost().hostName
-
-        val uriString = UriComponentsBuilder.fromUriString(getHttpPath(electorPath)).toUriString()
-        val result =
-            plainTextUtf8RestTemplate.exchange(uriString, HttpMethod.GET, null, String::class.java)
-        if (result.statusCode != HttpStatus.OK) {
-            val message = "Kall mot elector feiler med HTTP-" + result.statusCode
-            log.error(message)
-            throw RuntimeException(message)
-        }
-
-        result.body?.let {
-            val leader: Leader = jsonMapper.readValue(it, Leader::class.java)
-            return leader.name == hostname
-        }
-
-        val message = "Kall mot elector returnerer ikke data"
-        log.error(message)
-        throw RuntimeException(message)
-    }
-
-    private fun getHttpPath(url: String): String =
-        when (url.startsWith("http://")) {
-            true -> url
-            else -> "http://$url"
-        }
-
-    private data class Leader(val name: String)
+    private class Leader(val name: String)
 }

@@ -2,24 +2,19 @@ package no.nav.sykdig.nasjonal.db
 
 import java.time.OffsetDateTime
 import java.util.*
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
 import no.nav.sykdig.nasjonal.db.models.NasjonalSykmeldingDAO
 import no.nav.sykdig.nasjonal.util.*
 import no.nav.sykdig.shared.*
 import org.amshove.kluent.internal.assertEquals
 import org.junit.jupiter.api.Assertions
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class NasjonalSykmeldingRepositoryTest : IntegrationTest() {
 
-    @BeforeEach
-    fun setup() {
-        nasjonalSykmeldingRepository.deleteAll()
-    }
-
     @Test
-    fun `legg til og hent ny sykmelding`() {
+    fun `legg til og hent ny sykmelding`() = runBlocking {
         val dao = testData(null, "123")
         println(dao.sykmelding)
         Assertions.assertNotNull(dao.sykmelding)
@@ -30,7 +25,7 @@ class NasjonalSykmeldingRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun `slett en sykmelding fra db`() {
+    fun `slett en sykmelding fra db`() = runBlocking {
         val dao = testData(null, "123")
         nasjonalSykmeldingRepository.save(dao)
         val antall = nasjonalSykmeldingRepository.deleteBySykmeldingId("123")
@@ -39,7 +34,7 @@ class NasjonalSykmeldingRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun `slett flere sykmeldinger med samme sykmeldingId fra db`() {
+    fun `slett flere sykmeldinger med samme sykmeldingId fra db`() = runBlocking {
         val dao1 = testData(null, "123")
         val dao2 = testData(null, "123")
         nasjonalSykmeldingRepository.save(dao1)

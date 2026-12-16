@@ -1,93 +1,61 @@
 package no.nav.sykdig.saf
 
+import io.ktor.client.request.accept
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
 import no.nav.sykdig.shared.applog
-import no.nav.sykdig.utenlandsk.api.DocumentController.ErrorTypes
-import no.nav.sykdig.utenlandsk.api.DocumentController.PdfLoadingState
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
-import org.springframework.http.MediaType
-import org.springframework.resilience.annotation.Retryable
-import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.HttpServerErrorException
-import org.springframework.web.client.RestTemplate
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.config.DownstreamException
 
-@Component
-class SafClient(
-    @Value("\${saf.url}") private val safUrl: String,
-    private val safRestTemplate: RestTemplate,
-) {
-    val log = applog()
+sealed interface PdfLoadingState {
+    class Good(val value: ByteArray) : PdfLoadingState
 
-    @Retryable
-    fun getPdfFraSaf(
+    enum class Error : PdfLoadingState {
+        SAF_CLIENT_ERROR,
+        EMPTY_RESPONSE,
+        INVALID_FORMAT,
+        SAKSBEHANDLER_IKKE_TILGANG,
+    }
+}
+
+class SafClient(private val client: DownstreamClient) {
+    private val log = applog()
+
+    suspend fun getPdfFraSaf(
         journalpostId: String,
         dokumentInfoId: String,
         callId: String,
     ): PdfLoadingState {
-        val headers = HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_FORM_URLENCODED
-        headers.accept = listOf(MediaType.APPLICATION_PDF)
-        headers["Nav-Callid"] = callId
-        headers["Nav-Consumer-Id"] = "syk-dig-backend"
-
+        val journalpost = journalpostId.toLongOrNull()
+        val dokument = dokumentInfoId.toLongOrNull()
+        if (journalpost == null || dokument == null) {
+            log.error("Ugyldig format på journalpostId eller dokumentInfoId")
+            return PdfLoadingState.Error.INVALID_FORMAT
+        }
         try {
-            val validJournalpostId =
-                try {
-                    journalpostId.toLong()
-                } catch (exception: Exception) {
-                    log.error("Ugyldig dokumentInfoId: $dokumentInfoId er på ugyldig format")
-                    return PdfLoadingState.Bad(ErrorTypes.INVALID_FORMAT)
+            val response =
+                client.request(HttpMethod.Get, "/rest/hentdokument/$journalpost/$dokument/ARKIV") {
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    accept(ContentType.Application.Pdf)
+                    header("Nav-Callid", callId)
+                    header("Nav-Consumer-Id", "syk-dig-backend")
                 }
-
-            val validDokumentInfoId =
-                try {
-                    dokumentInfoId.toLong()
-                } catch (exception: Exception) {
-                    log.error("Ugyldig dokumentInfoId: $dokumentInfoId er på ugyldig format")
-                    return PdfLoadingState.Bad(ErrorTypes.INVALID_FORMAT)
-                }
-
-            if (journalpostId.toLongOrNull() != null && dokumentInfoId.toLongOrNull() != null) {
-                val response =
-                    safRestTemplate.exchange(
-                        "$safUrl/rest/hentdokument/$validJournalpostId/$validDokumentInfoId/ARKIV",
-                        HttpMethod.GET,
-                        HttpEntity<Any>(headers),
-                        ByteArray::class.java,
-                    )
-
-                if (response.body?.isEmpty() == true) {
-                    log.error("Tomt svar fra SAF for journalpostId $journalpostId")
-                    return PdfLoadingState.Bad(ErrorTypes.EMPTY_RESPONSE)
-                } else {
-                    return PdfLoadingState.Good(response.body!!)
-                }
-            } else {
-                log.error(
-                    "Ugyldig journalpostId: $journalpostId eller dokumentInfoId: $dokumentInfoId er på ugyldig format"
-                )
-                return PdfLoadingState.Bad(ErrorTypes.INVALID_FORMAT)
+            val bytes = response.bodyAsBytes()
+            if (bytes.isEmpty()) {
+                log.error("Tomt svar fra SAF for journalpostId $journalpostId")
+                return PdfLoadingState.Error.EMPTY_RESPONSE
             }
-        } catch (e: HttpClientErrorException) {
-            if (e.statusCode.value() == 401 || e.statusCode.value() == 403) {
-                log.warn("Veileder har ikke tilgang til journalpostId $journalpostId: ${e.message}")
-                return PdfLoadingState.Bad(ErrorTypes.SAKSBEHANDLER_IKKE_TILGANG)
-            } else {
-                log.error(
-                    "HttpClientErrorException med responskode ${e.statusCode.value()} fra SAF: ${e.message}",
-                    e,
-                )
+            return PdfLoadingState.Good(bytes)
+        } catch (e: DownstreamException) {
+            if (e.accessDenied) {
+                log.warn("Veileder har ikke tilgang til journalpostId $journalpostId")
+                return PdfLoadingState.Error.SAKSBEHANDLER_IKKE_TILGANG
             }
-            return PdfLoadingState.Bad(ErrorTypes.SAF_CLIENT_ERROR)
-        } catch (e: HttpServerErrorException) {
-            log.error(
-                "HttpServerErrorException med responskode ${e.statusCode.value()} fra SAF: ${e.message}",
-                e,
-            )
-            return PdfLoadingState.Bad(ErrorTypes.SAF_CLIENT_ERROR)
+            log.error("Feil ved henting av dokument fra SAF: ${e.status}", e)
+            return PdfLoadingState.Error.SAF_CLIENT_ERROR
         }
     }
 }

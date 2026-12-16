@@ -2,6 +2,7 @@ package no.nav.sykdig.utenlandsk.db
 
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
 import no.nav.sykdig.generated.types.DiagnoseInput
 import no.nav.sykdig.generated.types.PeriodeInput
@@ -12,26 +13,25 @@ import no.nav.sykdig.utenlandsk.services.createDigitalseringsoppgaveDbModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.transaction.annotation.Transactional
 
-@Transactional
 class OppgaveRepositoryTest : IntegrationTest() {
     @BeforeEach
-    fun before() {
-        oppgaveRepository.lagreOppgave(
-            createDigitalseringsoppgaveDbModel(oppgaveId = "345", fnr = "sykmeldt-fnr")
-        )
-    }
+    fun before() =
+        runBlocking<Unit> {
+            oppgaveRepository.lagreOppgave(
+                createDigitalseringsoppgaveDbModel(oppgaveId = "345", fnr = "sykmeldt-fnr")
+            )
+        }
 
     @Test
-    fun `should get oppgave`() {
+    fun `should get oppgave`() = runBlocking {
         val oppgave = oppgaveRepository.getOppgave("345")
 
         assertEquals("345", oppgave?.oppgaveId)
     }
 
     @Test
-    fun `should update oppgave`() {
+    fun `should update oppgave`() = runBlocking {
         val preOppgave = oppgaveRepository.getOppgave("345")!!
         oppgaveRepository.updateOppgave(
             oppgave = preOppgave,
@@ -136,7 +136,7 @@ class OppgaveRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun `should ferdigstill oppgave and update sykmelding`() {
+    fun `should ferdigstill oppgave and update sykmelding`() = runBlocking {
         val saksbehandlerIdent = "Z212313"
 
         val preOppgave = oppgaveRepository.getOppgave("345")!!

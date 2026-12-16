@@ -10,6 +10,7 @@ import no.nav.sykdig.generated.types.OppdatertSykmeldingStatus
 import no.nav.sykdig.generated.types.OppdatertSykmeldingStatusEnum
 import no.nav.sykdig.gosys.GosysService
 import no.nav.sykdig.pdl.PersonService
+import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.exceptions.ClientException
 import no.nav.sykdig.shared.metrics.MetricRegister
@@ -18,30 +19,28 @@ import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
 import no.nav.sykdig.utenlandsk.models.RegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.SykDigOppgave
-import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 
-@Service
 class UtenlandskOppgaveService(
     private val sykDigOppgaveService: SykDigOppgaveService,
     private val gosysService: GosysService,
     private val personService: PersonService,
     private val metricRegister: MetricRegister,
     private val regelvalideringService: RegelvalideringService,
+    private val db: Database,
 ) {
     private val log = applog()
 
-    fun getDigitalisertSykmelding(sykmeldingId: String): SykDigOppgave {
+    suspend fun getDigitalisertSykmelding(sykmeldingId: String): SykDigOppgave {
         val oppgave = sykDigOppgaveService.getOppgaveFromSykmeldingId(sykmeldingId)
         return sykDigOppgave(oppgave)
     }
 
-    fun getDigitaiseringsoppgave(oppgaveId: String): SykDigOppgave {
+    suspend fun getDigitaiseringsoppgave(oppgaveId: String): SykDigOppgave {
         val oppgave = sykDigOppgaveService.getOppgave(oppgaveId)
         return sykDigOppgave(oppgave)
     }
 
-    private fun sykDigOppgave(oppgave: OppgaveDbModel): SykDigOppgave {
+    private suspend fun sykDigOppgave(oppgave: OppgaveDbModel): SykDigOppgave {
         val sykmeldt =
             personService.getPerson(id = oppgave.fnr, callId = oppgave.sykmeldingId.toString())
 
@@ -54,11 +53,11 @@ class UtenlandskOppgaveService(
         return SykDigOppgave(oppgave, sykmeldt)
     }
 
-    fun updateOppgave(oppgaveId: String, values: RegisterOppgaveValues, navEpost: String) {
+    suspend fun updateOppgave(oppgaveId: String, values: RegisterOppgaveValues, navEpost: String) {
         sykDigOppgaveService.updateOppgave(oppgaveId, values, navEpost)
     }
 
-    fun ferdigstillOppgave(
+    suspend fun ferdigstillOppgave(
         oppgaveId: String,
         navEpost: String,
         values: FerdistilltRegisterOppgaveValues,
@@ -84,7 +83,7 @@ class UtenlandskOppgaveService(
         metricRegister.ferdigstiltOppgave.increment()
     }
 
-    fun ferdigstillOppgaveSendTilGosys(
+    suspend fun ferdigstillOppgaveSendTilGosys(
         oppgaveId: String,
         navEnhet: String,
         navIdent: String,
@@ -107,50 +106,50 @@ class UtenlandskOppgaveService(
         return SykDigOppgave(updatedOppgave, sykmeldt)
     }
 
-    @Transactional
-    fun avvisOppgave(
+    suspend fun avvisOppgave(
         oppgaveId: String,
         navIdent: String,
         navEpost: String,
         enhetId: String,
         avvisningsgrunn: Avvisingsgrunn,
         avvisningsgrunnAnnet: String?,
-    ): SykDigOppgave {
-        val oppgave = sykDigOppgaveService.getOppgave(oppgaveId)
-        val sykmeldt =
-            personService.getPerson(id = oppgave.fnr, callId = oppgave.sykmeldingId.toString())
+    ): SykDigOppgave =
+        db.transaction {
+            val oppgave = sykDigOppgaveService.getOppgave(oppgaveId)
+            val sykmeldt =
+                personService.getPerson(id = oppgave.fnr, callId = oppgave.sykmeldingId.toString())
 
-        val opprinneligBeskrivelse =
-            gosysService.hentOppgave(oppgaveId, oppgave.sykmeldingId.toString()).beskrivelse
+            val opprinneligBeskrivelse =
+                gosysService.hentOppgave(oppgaveId, oppgave.sykmeldingId.toString()).beskrivelse
 
-        sykDigOppgaveService.ferdigstillAvvistOppgave(
-            oppgave,
-            navEpost,
-            enhetId,
-            sykmeldt,
-            avvisningsgrunn,
-            avvisningsgrunnAnnet,
-        )
-
-        val oppgaveBeskrivelse =
-            lagOppgavebeskrivelse(
-                avvisningsgrunn = mapAvvisningsgrunn(avvisningsgrunn, avvisningsgrunnAnnet),
-                opprinneligBeskrivelse = opprinneligBeskrivelse,
-                navIdent = navIdent,
+            sykDigOppgaveService.ferdigstillAvvistOppgave(
+                oppgave,
+                navEpost,
+                enhetId,
+                sykmeldt,
+                avvisningsgrunn,
+                avvisningsgrunnAnnet,
             )
 
-        gosysService.avvisOppgaveTilGosys(
-            oppgaveId,
-            oppgave.sykmeldingId.toString(),
-            navIdent,
-            oppgaveBeskrivelse,
-            enhetId,
-        )
+            val oppgaveBeskrivelse =
+                lagOppgavebeskrivelse(
+                    avvisningsgrunn = mapAvvisningsgrunn(avvisningsgrunn, avvisningsgrunnAnnet),
+                    opprinneligBeskrivelse = opprinneligBeskrivelse,
+                    navIdent = navIdent,
+                )
 
-        val updatedOppgave = sykDigOppgaveService.getOppgave(oppgaveId)
-        metricRegister.avvistSendtTilGosys.increment()
-        return SykDigOppgave(updatedOppgave, sykmeldt)
-    }
+            gosysService.avvisOppgaveTilGosys(
+                oppgaveId,
+                oppgave.sykmeldingId.toString(),
+                navIdent,
+                oppgaveBeskrivelse,
+                enhetId,
+            )
+
+            val updatedOppgave = sykDigOppgaveService.getOppgave(oppgaveId)
+            metricRegister.avvistSendtTilGosys.increment()
+            SykDigOppgave(updatedOppgave, sykmeldt)
+        }
 
     fun lagOppgavebeskrivelse(
         avvisningsgrunn: String,
@@ -180,7 +179,7 @@ class UtenlandskOppgaveService(
         return OppdatertSykmeldingStatusEnum.FERDIGSTILT
     }
 
-    fun oppdaterDigitalisertSykmelding(
+    suspend fun oppdaterDigitalisertSykmelding(
         sykmeldingId: String,
         values: FerdistilltRegisterOppgaveValues,
         navEmail: String,

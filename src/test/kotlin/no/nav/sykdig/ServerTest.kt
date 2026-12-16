@@ -1,0 +1,186 @@
+package no.nav.sykdig
+
+import com.auth0.jwk.Jwk
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.time.Instant
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.yield
+import no.nav.sykdig.dokarkiv.api.documentRoutes
+import no.nav.sykdig.generated.types.Navn
+import no.nav.sykdig.nasjonal.api.NasjonalOppgaveDataFetcher
+import no.nav.sykdig.nasjonal.services.NasjonalOppgaveService
+import no.nav.sykdig.saf.PdfLoadingState
+import no.nav.sykdig.saf.SafClient
+import no.nav.sykdig.shared.config.GraphQLApi
+import no.nav.sykdig.shared.config.configureServer
+import no.nav.sykdig.shared.config.currentUser
+import no.nav.sykdig.shared.jsonMapper
+import no.nav.sykdig.tilgangskontroll.OppgaveSecurityService
+import no.nav.sykdig.utenlandsk.services.SykDigOppgaveService
+import no.nav.sykdig.utenlandsk.services.createDigitalseringsoppgaveDbModel
+import org.junit.jupiter.api.Test
+
+class ServerTest {
+    private val security = mockk<OppgaveSecurityService>()
+    private val nasjonal = mockk<NasjonalOppgaveService>()
+    private val sykDig = mockk<SykDigOppgaveService>()
+    private val saf = mockk<SafClient>()
+    private val fetcher = mockk<NasjonalOppgaveDataFetcher>()
+
+    private fun ApplicationTestBuilder.server() {
+        application {
+            val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+            val api = GraphQLApi(mockk(), fetcher, mockk(), mockk(), mockk())
+            configureServer(jwks, "issuer", "syk-dig-backend", registry, api, { true }) {
+                documentRoutes(security, nasjonal, sykDig, saf)
+            }
+        }
+    }
+
+    @Test
+    fun `API requires an unexpired JWT from the configured issuer for this audience`() =
+        testApplication {
+            server()
+            assertEquals(HttpStatusCode.Unauthorized, client.post("/api/graphql").status)
+            val documents = listOf("42/1", "nasjonal/42/1", "journalpost/42/1")
+            for (path in documents) {
+                assertEquals(HttpStatusCode.Unauthorized, client.get("/api/document/$path").status)
+            }
+            for (invalid in
+                listOf(
+                    token(audience = "other"),
+                    token(issuer = "other"),
+                    token(expires = Instant.now().minusSeconds(60)),
+                )) {
+                val response = client.post("/api/graphql") { bearerAuth(invalid) }
+                assertEquals(HttpStatusCode.Unauthorized, response.status)
+            }
+            assertEquals(HttpStatusCode.OK, client.get("/internal/health").status)
+        }
+
+    @Test
+    fun `GraphQL isolates verified identity and patient header across concurrent operations`() =
+        testApplication {
+            server()
+            coEvery { fetcher.getPasientNavn(any()) } coAnswers
+                {
+                    yield()
+                    val user = currentUser()
+                    Navn(
+                        fornavn = user.navIdent,
+                        mellomnavn = user.username,
+                        etternavn = firstArg(),
+                    )
+                }
+            coroutineScope {
+                listOf("first", "second")
+                    .map { id ->
+                        async {
+                            val result =
+                                client.post("/api/graphql") {
+                                    bearerAuth(token(id))
+                                    header("X-Pasient-Fnr", "patient-$id")
+                                    contentType(ContentType.Application.Json)
+                                    setBody(
+                                        """{"query":"query A { __typename } query B { pasientNavn { fornavn mellomnavn etternavn } }","operationName":"B"}"""
+                                    )
+                                }
+                            assertEquals(HttpStatusCode.OK, result.status)
+                            val name =
+                                jsonMapper.readTree(result.bodyAsText()).at("/data/pasientNavn")
+                            assertEquals(id, name.path("fornavn").asString())
+                            assertEquals("$id@example.org", name.path("mellomnavn").asString())
+                            assertEquals("patient-$id", name.path("etternavn").asString())
+                        }
+                    }
+                    .awaitAll()
+            }
+        }
+
+    @Test
+    fun `document endpoints check access and only serve matching documents`() = testApplication {
+        server()
+        val bytes = byteArrayOf(0, 5, -1, 42)
+        val oppgave =
+            createDigitalseringsoppgaveDbModel(
+                oppgaveId = "42",
+                dokumentInfoId = "123",
+                journalpostId = "456",
+            )
+        coEvery { security.hasAccessToOppgave("42") } returns true
+        coEvery { security.hasAccessToJournalpostId("456") } returns false
+        coEvery { security.hasAccessToNasjonalOppgave("42", any()) } returns true
+        coEvery { sykDig.getOppgave("42") } returns oppgave
+        coEvery { saf.getPdfFraSaf("456", "123", oppgave.sykmeldingId.toString()) } returns
+            PdfLoadingState.Good(bytes)
+        coEvery { nasjonal.getRegisterPdf("42", "123") } returns
+            PdfLoadingState.Error.EMPTY_RESPONSE
+        val jwt = token()
+        val pdf = client.get("/api/document/42/primary") { bearerAuth(jwt) }
+        assertEquals(ContentType.Application.Pdf, pdf.contentType())
+        assertEquals("SAMEORIGIN", pdf.headers["X-Frame-Options"])
+        assertContentEquals(bytes, pdf.bodyAsBytes())
+        val wrong = client.get("/api/document/42/999") { bearerAuth(jwt) }
+        assertEquals(HttpStatusCode.BadRequest, wrong.status)
+        val denied = client.get("/api/document/journalpost/456/123") { bearerAuth(jwt) }
+        assertEquals(HttpStatusCode.Forbidden, denied.status)
+        coVerify(exactly = 1) { saf.getPdfFraSaf(any(), any(), any()) }
+        val empty = client.get("/api/document/nasjonal/42/123") { bearerAuth(jwt) }
+        assertEquals(HttpStatusCode.OK, empty.status)
+        assertEquals(ContentType.Text.Html, empty.contentType()?.withoutParameters())
+        assertTrue(empty.bodyAsText().contains("Tomt svar frå SAF"))
+    }
+
+    companion object {
+        private val keys =
+            KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        private val jwk =
+            mockk<Jwk> {
+                io.mockk.every { algorithm } returns "RS256"
+                io.mockk.every { publicKey } returns keys.public
+            }
+        private val jwks = JwkProvider { jwk }
+
+        private fun token(
+            ident: String = "user",
+            issuer: String = "issuer",
+            audience: String = "syk-dig-backend",
+            expires: Instant = Instant.now().plusSeconds(120),
+        ) =
+            JWT.create()
+                .withKeyId("test")
+                .withIssuer(issuer)
+                .withAudience(audience)
+                .withClaim("NAVident", ident)
+                .withClaim("preferred_username", "$ident@example.org")
+                .withExpiresAt(expires)
+                .sign(Algorithm.RSA256(keys.public as RSAPublicKey, keys.private as RSAPrivateKey))
+    }
+}

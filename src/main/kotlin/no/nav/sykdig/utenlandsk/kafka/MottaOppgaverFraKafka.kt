@@ -12,14 +12,11 @@ import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.metrics.MetricRegister
 import no.nav.sykdig.shared.utils.toOppgaveDbModel
 import no.nav.sykdig.utenlandsk.db.OppgaveRepository
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.stereotype.Component
 
 const val NAV_OPPFOLGNING_UTLAND = "0393"
 
-@Component
 class MottaOppgaverFraKafka(
-    @Value("\${nais.cluster}") private val cluster: String,
+    private val cluster: String,
     private val oppgaveRepository: OppgaveRepository,
     private val metricRegister: MetricRegister,
     private val oppgaveClient: OppgaveClient,
@@ -27,7 +24,7 @@ class MottaOppgaverFraKafka(
 ) {
     val logger = applog()
 
-    fun behandleOppgave(oppgaveKafkaAivenRecord: OppgaveKafkaAivenRecord) {
+    suspend fun behandleOppgave(oppgaveKafkaAivenRecord: OppgaveKafkaAivenRecord) {
         val sykmeldingId = UUID.randomUUID().toString()
         val oppgaveId = oppgaveKafkaAivenRecord.oppgave.oppgaveId
         val oppgave =
@@ -82,7 +79,10 @@ class MottaOppgaverFraKafka(
         }
     }
 
-    fun lagre(digitaliseringsoppgave: DigitaliseringsoppgaveScanning, sykmeldingId: String) {
+    suspend fun lagre(
+        digitaliseringsoppgave: DigitaliseringsoppgaveScanning,
+        sykmeldingId: String,
+    ) {
         val opprettet = OffsetDateTime.now(ZoneOffset.UTC)
         oppgaveRepository.lagreOppgave(
             toOppgaveDbModel(digitaliseringsoppgave, opprettet, sykmeldingId)

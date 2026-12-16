@@ -9,15 +9,13 @@ import no.nav.sykdig.nasjonal.models.Sykmelder
 import no.nav.sykdig.nasjonal.models.WhitelistedRuleHit
 import no.nav.sykdig.shared.*
 import no.nav.sykdig.shared.ReceivedSykmelding
-import org.springframework.stereotype.Service
 
 const val HPR_GODKJENNING_KODE = 7704
 
-@Service
 class NasjonalRegelvalideringService(private val nyRegelClient: NyRegelClient) {
     val log = applog()
 
-    fun validerNasjonalSykmelding(
+    suspend fun validerNasjonalSykmelding(
         receivedSykmelding: ReceivedSykmelding,
         smRegistreringManuell: SmRegistreringManuell,
         sykmeldingId: String,

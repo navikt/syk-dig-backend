@@ -8,16 +8,14 @@ import no.nav.sykdig.gosys.models.OpprettNasjonalOppgave
 import no.nav.sykdig.nasjonal.models.PapirSmRegistering
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.metrics.MetricRegister
-import org.springframework.stereotype.Component
 
-@Component
 class GosysService(
     private val oppgaveClient: OppgaveClient,
     private val metricRegister: MetricRegister,
 ) {
     val log = applog()
 
-    fun sendOppgaveTilGosys(
+    suspend fun sendOppgaveTilGosys(
         oppgaveId: String,
         sykmeldingId: String,
         veilederNavIdent: String,
@@ -38,7 +36,7 @@ class GosysService(
         )
     }
 
-    fun sendNasjonalOppgaveTilGosys(
+    suspend fun sendNasjonalOppgaveTilGosys(
         oppgaveId: String,
         sykmeldingId: String,
         veilederNavIdent: String,
@@ -56,11 +54,10 @@ class GosysService(
             oppdatertOppgave = oppdatertOppgave,
             sykmeldingId = sykmeldingId,
             oppgaveId = oppgaveId,
-            veileder = veilederNavIdent,
         )
     }
 
-    fun avvisOppgaveTilGosys(
+    suspend fun avvisOppgaveTilGosys(
         oppgaveId: String,
         sykmeldingId: String,
         veilederNavIdent: String,
@@ -81,10 +78,12 @@ class GosysService(
         )
     }
 
-    fun hentOppgave(oppgaveId: String, sykmeldingId: String) =
+    suspend fun hentOppgave(oppgaveId: String, sykmeldingId: String) =
         oppgaveClient.getOppgave(oppgaveId, sykmeldingId)
 
-    fun opprettNasjonalOppgave(papirSmRegistering: PapirSmRegistering): NasjonalOppgaveResponse {
+    suspend fun opprettNasjonalOppgave(
+        papirSmRegistering: PapirSmRegistering
+    ): NasjonalOppgaveResponse {
         val oppgaveId = papirSmRegistering.oppgaveId?.toIntOrNull()
         if (oppgaveId == null) {
             val opprettOppgave = createOpprettOppgave(papirSmRegistering)
@@ -128,7 +127,6 @@ class GosysService(
                 oppdatertOppgave = patch,
                 sykmeldingId = papirSmRegistering.sykmeldingId,
                 oppgaveId = oppgaveId.toString(),
-                veileder = null,
             )
         return oppdatertOppgave
     }

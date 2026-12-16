@@ -5,14 +5,10 @@ import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.config.kafka.OK_SYKMELDING_TOPIC
 import no.nav.sykdig.shared.kafka.SykmeldingProducer
 import no.nav.sykdig.shared.securelog
-import org.springframework.stereotype.Service
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 
-@Service
 class NasjonalKafkaService(private val sykmeldingOKProducer: SykmeldingProducer) {
     val log = applog()
     val securelog = securelog()
-    val objectMapper = jacksonMapperBuilder().build()
 
     fun sendSykmeldingToKafka(receivedSykmelding: ReceivedSykmelding) {
         try {

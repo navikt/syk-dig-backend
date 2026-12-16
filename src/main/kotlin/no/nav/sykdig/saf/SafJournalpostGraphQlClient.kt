@@ -1,75 +1,34 @@
 package no.nav.sykdig.saf
 
-import com.netflix.graphql.dgs.client.DgsCustomGraphQLClient
 import no.nav.sykdig.saf.graphql.*
 import no.nav.sykdig.shared.applog
-import org.springframework.resilience.annotation.Retryable
-import org.springframework.stereotype.Component
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.jsonMapper
 
-@Component
 class SafJournalpostGraphQlClient(
-    private val safGraphQlClient: DgsCustomGraphQLClient,
-    private val safM2mGraphQlClient: DgsCustomGraphQLClient,
+    private val obo: DownstreamClient,
+    private val m2m: DownstreamClient,
 ) {
     val log = applog()
 
-    @Retryable
-    fun getJournalpostM2m(journalpostId: String): SafQueryJournalpost {
-        try {
-            val response =
-                safM2mGraphQlClient.executeQuery(
-                    SAF_QUERY_FIND_JOURNALPOST,
-                    mapOf("id" to journalpostId),
-                )
-
-            val errors = response.errors
-            errors.forEach { log.error("Feilmelding fra SAF: ${it.message} for $journalpostId") }
-            val safJournalpost = response.dataAsObject(SafQueryJournalpost::class.java)
-            if (safJournalpost.journalpost?.tittel == null) {
-                log.warn("Tittel is null for $journalpostId")
-            }
-            return safJournalpost
-        } catch (e: Exception) {
-            log.error("Noe gikk galt ved kall til SAF for $journalpostId", e)
-            throw e
-        }
+    suspend fun getJournalpostM2m(journalpostId: String): SafQueryJournalpost {
+        val result = m2m.journalpost(journalpostId)
+        if (result.journalpost?.tittel == null) log.warn("Tittel is null for $journalpostId")
+        return result
     }
 
-    @Retryable
-    fun getJournalpostNasjonal(journalpostId: String): SafQueryJournalpostNasjonal {
-        try {
-            val response =
-                safM2mGraphQlClient.executeQuery(
-                    SAF_QUERY_FIND_JOURNALPOST_NASJONAL,
-                    mapOf("id" to journalpostId),
-                )
-            val errors = response.errors
-            errors.forEach { log.error("Feilmelding fra SAF: ${it.message} for $journalpostId") }
-            val safJournalpost = response.dataAsObject(SafQueryJournalpostNasjonal::class.java)
-            return safJournalpost
-        } catch (e: Exception) {
-            log.error("Noe gikk galt ved kall til SAF for $journalpostId", e)
-            throw e
-        }
+    suspend fun getJournalpostNasjonal(journalpostId: String): SafQueryJournalpostNasjonal {
+        val data =
+            m2m.query(SAF_QUERY_FIND_JOURNALPOST_NASJONAL, mapOf("id" to journalpostId), "/graphql")
+        return jsonMapper.treeToValue(data, SafQueryJournalpostNasjonal::class.java)
     }
 
-    @Retryable
-    fun getJournalpost(journalpostId: String): SafQueryJournalpost {
-        try {
-            val response =
-                safGraphQlClient.executeQuery(
-                    SAF_QUERY_FIND_JOURNALPOST,
-                    mapOf("id" to journalpostId),
-                )
+    suspend fun getJournalpost(journalpostId: String): SafQueryJournalpost =
+        obo.journalpost(journalpostId)
 
-            val errors = response.errors
-            errors.forEach { log.error("Feilmelding fra SAF: ${it.message} for $journalpostId") }
-
-            return response.dataAsObject(SafQueryJournalpost::class.java)
-        } catch (e: Exception) {
-            log.error("Noe gikk galt ved kall til SAF for $journalpostId", e)
-            throw e
-        }
+    private suspend fun DownstreamClient.journalpost(id: String): SafQueryJournalpost {
+        val data = query(SAF_QUERY_FIND_JOURNALPOST, mapOf("id" to id), "/graphql")
+        return jsonMapper.treeToValue(data, SafQueryJournalpost::class.java)
     }
 
     fun erFerdigstilt(safQueryJournalpost: SafQueryJournalpost): Boolean {

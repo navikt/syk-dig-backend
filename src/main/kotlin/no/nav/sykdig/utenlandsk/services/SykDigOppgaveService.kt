@@ -1,6 +1,5 @@
 package no.nav.sykdig.utenlandsk.services
 
-import com.netflix.graphql.dgs.exceptions.DgsEntityNotFoundException
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.*
@@ -13,6 +12,7 @@ import no.nav.sykdig.gosys.models.AllOppgaveType
 import no.nav.sykdig.pdl.Person
 import no.nav.sykdig.saf.graphql.DokumentInfo
 import no.nav.sykdig.saf.graphql.SafJournalpost
+import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.exceptions.NoOppgaveException
 import no.nav.sykdig.shared.securelog
@@ -23,19 +23,17 @@ import no.nav.sykdig.utenlandsk.models.DokumentDbModel
 import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
 import no.nav.sykdig.utenlandsk.models.RegisterOppgaveValues
-import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 
-@Service
 class SykDigOppgaveService(
     private val oppgaveRepository: OppgaveRepository,
     private val ferdigstillingService: FerdigstillingService,
     private val oppgaveClient: OppgaveClient,
+    private val db: Database,
 ) {
     private val log = applog()
     private val securelog = securelog()
 
-    fun opprettOgLagreOppgave(
+    suspend fun opprettOgLagreOppgave(
         journalpost: SafJournalpost,
         journalpostId: String,
         fnr: String,
@@ -60,12 +58,12 @@ class SykDigOppgaveService(
         return oppgaveId
     }
 
-    fun getOppgaveFromSykmeldingId(sykmeldingId: String): OppgaveDbModel {
+    suspend fun getOppgaveFromSykmeldingId(sykmeldingId: String): OppgaveDbModel {
         val oppgave = oppgaveRepository.getOppgaveBySykmeldingId(sykmeldingId)
         val loggingMeta = getLoggingMeta(sykmeldingId, oppgave)
         if (oppgave == null) {
             log.warn("Fant ikke oppgave med sykmeldingId $sykmeldingId")
-            throw DgsEntityNotFoundException("Fant ikke oppgave")
+            throw NoOppgaveException("Fant ikke oppgave")
         }
 
         log.info(
@@ -76,18 +74,18 @@ class SykDigOppgaveService(
         return oppgave
     }
 
-    fun getOppgave(oppgaveId: String): OppgaveDbModel {
+    suspend fun getOppgave(oppgaveId: String): OppgaveDbModel {
         val oppgave = oppgaveRepository.getOppgave(oppgaveId)
         val loggingMeta = oppgave?.sykmelding?.sykmelding?.id?.let { getLoggingMeta(it, oppgave) }
         if (oppgave == null) {
             log.warn("Fant ikke oppgave med id $oppgaveId")
-            throw DgsEntityNotFoundException("Fant ikke oppgave")
+            throw NoOppgaveException("Fant ikke oppgave")
         }
         log.info("Hentet oppgave $oppgaveId", StructuredArguments.fields(loggingMeta))
         return oppgave
     }
 
-    fun ferdigstillExistingJournalfoeringsoppgave(
+    suspend fun ferdigstillExistingJournalfoeringsoppgave(
         journalpostId: String,
         journalpost: SafJournalpost,
         navEnhet: String?,
@@ -131,7 +129,7 @@ class SykDigOppgaveService(
         )
     }
 
-    fun getExistingOppgave(
+    suspend fun getExistingOppgave(
         journalpostId: String,
         journalpost: SafJournalpost,
     ): AllOppgaveResponse? {
@@ -164,7 +162,7 @@ class SykDigOppgaveService(
         }
     }
 
-    fun updateOppgave(
+    suspend fun updateOppgave(
         oppgaveId: String,
         registerOppgaveValues: RegisterOppgaveValues,
         navEpost: String,
@@ -174,12 +172,12 @@ class SykDigOppgaveService(
         oppgaveRepository.updateOppgave(oppgave, sykmelding, navEpost, false)
     }
 
-    fun ferdigstillOppgaveGosys(oppgave: OppgaveDbModel, navEpost: String) {
+    suspend fun ferdigstillOppgaveGosys(oppgave: OppgaveDbModel, navEpost: String) {
         val sykmelding = oppgaveRepository.getLastSykmelding(oppgave.oppgaveId)
         oppgaveRepository.ferdigstillOppgaveGosys(oppgave, navEpost, sykmelding)
     }
 
-    fun ferdigstillAvvistOppgave(
+    suspend fun ferdigstillAvvistOppgave(
         oppgave: OppgaveDbModel,
         navEpost: String,
         enhetId: String,
@@ -197,38 +195,38 @@ class SykDigOppgaveService(
         )
     }
 
-    @Transactional
-    fun ferdigstillUtenlandskAvvistOppgave(
+    suspend fun ferdigstillUtenlandskAvvistOppgave(
         oppgave: OppgaveDbModel,
         navEpost: String,
         values: FerdistilltRegisterOppgaveValues,
         enhetId: String,
         sykmeldt: Person,
-    ) {
-        val sykmelding = toSykmelding(oppgave, values)
+    ) =
+        db.transaction {
+            val sykmelding = toSykmelding(oppgave, values)
 
-        oppgaveRepository.updateOppgave(oppgave, sykmelding, navEpost, true)
-        ferdigstillingService.ferdigstillUtenlandskOppgave(
-            enhet = enhetId,
-            oppgave = oppgave,
-            sykmeldt = sykmeldt,
-            validatedValues = values,
-        )
-    }
+            oppgaveRepository.updateOppgave(oppgave, sykmelding, navEpost, true)
+            ferdigstillingService.ferdigstillUtenlandskOppgave(
+                enhet = enhetId,
+                oppgave = oppgave,
+                sykmeldt = sykmeldt,
+                validatedValues = values,
+            )
+        }
 
-    @Transactional
-    fun oppdaterSykmelding(
+    suspend fun oppdaterSykmelding(
         oppgave: OppgaveDbModel,
         navEmail: String,
         values: FerdistilltRegisterOppgaveValues,
         sykmeldt: Person,
-    ) {
-        val sykmelding = toSykmelding(oppgave, values)
-        oppgaveRepository.updateSykmelding(oppgave, navEmail, sykmelding)
-        log.info("updated sykmelding in db")
+    ) =
+        db.transaction {
+            val sykmelding = toSykmelding(oppgave, values)
+            oppgaveRepository.updateSykmelding(oppgave, navEmail, sykmelding)
+            log.info("updated sykmelding in db")
 
-        ferdigstillingService.sendUpdatedSykmelding(oppgave, sykmeldt, values)
-    }
+            ferdigstillingService.sendUpdatedSykmelding(oppgave, sykmeldt, values)
+        }
 
     private fun buildOppgaveModel(
         oppgaveId: String,

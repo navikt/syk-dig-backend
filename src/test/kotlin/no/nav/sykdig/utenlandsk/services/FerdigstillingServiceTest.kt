@@ -5,8 +5,8 @@ import java.time.Month
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.*
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
-import no.nav.sykdig.SykDigBackendApplication
 import no.nav.sykdig.dokarkiv.DocumentService
 import no.nav.sykdig.dokarkiv.DokarkivClient
 import no.nav.sykdig.generated.types.DiagnoseInput
@@ -15,7 +15,6 @@ import no.nav.sykdig.generated.types.PeriodeType
 import no.nav.sykdig.gosys.OppgaveClient
 import no.nav.sykdig.nasjonal.db.models.NasjonalManuellOppgaveDAO
 import no.nav.sykdig.nasjonal.db.models.Utfall
-import no.nav.sykdig.nasjonal.helsenett.SykmelderService
 import no.nav.sykdig.nasjonal.models.PapirSmRegistering
 import no.nav.sykdig.pdl.Bostedsadresse
 import no.nav.sykdig.pdl.Navn
@@ -40,45 +39,27 @@ import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.mockito.Mockito.verify
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.mockito.kotlin.mock
 
-@SpringBootTest(classes = [SykDigBackendApplication::class])
 class FerdigstillingServiceTest : IntegrationTest() {
-    @MockitoBean lateinit var safJournalpostGraphQlClient: SafJournalpostGraphQlClient
-
-    @MockitoBean lateinit var dokarkivClient: DokarkivClient
-
-    @MockitoBean lateinit var oppgaveClient: OppgaveClient
-
-    @MockitoBean lateinit var sykmelderService: SykmelderService
-
-    @Autowired lateinit var sykmeldingOKProducer: SykmeldingProducer
-
-    @Autowired lateinit var dokumentService: DocumentService
-
-    lateinit var ferdigstillingService: FerdigstillingService
-
-    @BeforeEach
-    fun setup() {
-        ferdigstillingService =
-            FerdigstillingService(
-                safJournalpostGraphQlClient,
-                dokarkivClient,
-                oppgaveClient,
-                sykmeldingOKProducer,
-                dokumentService,
-            )
-        nasjonalOppgaveRepository.deleteAll()
-    }
+    private val safJournalpostGraphQlClient = mock<SafJournalpostGraphQlClient>()
+    private val dokarkivClient = mock<DokarkivClient>()
+    private val oppgaveClient = mock<OppgaveClient>()
+    private val sykmeldingOKProducer = mock<SykmeldingProducer>()
+    private val ferdigstillingService =
+        FerdigstillingService(
+            safJournalpostGraphQlClient,
+            dokarkivClient,
+            oppgaveClient,
+            sykmeldingOKProducer,
+            DocumentService(oppgaveRepository, dokarkivClient, db),
+        )
 
     @Test
-    fun ferdigstillUtenlandskOppgaveOppdatererDokarkivOppgaveOgTopic() {
+    fun ferdigstillUtenlandskOppgaveOppdatererDokarkivOppgaveOgTopic() = runBlocking {
         val sykmeldingId = UUID.randomUUID()
         val journalpostId = "9898"
         val dokumentInfoId = "111"
@@ -188,6 +169,10 @@ class FerdigstillingServiceTest : IntegrationTest() {
                 "Fornavn Etternavn",
             )
         verify(oppgaveClient).ferdigstillOppgave("123", sykmeldingId.toString(), "2990")
+        verify(sykmeldingOKProducer)
+            .send(
+                org.mockito.kotlin.check { assertEquals(sykmeldingId.toString(), it.sykmelding.id) }
+            )
     }
 
     @Test
@@ -405,7 +390,7 @@ class FerdigstillingServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun `ferdigstill oppgave gosys`() {
+    fun `ferdigstill oppgave gosys`() = runBlocking {
         val oppgaveId = 444
         nasjonalOppgaveRepository.save(nasjonalOppgave(null, oppgaveId))
         val oppgave = nasjonalOppgaveRepository.findByOppgaveId(oppgaveId)

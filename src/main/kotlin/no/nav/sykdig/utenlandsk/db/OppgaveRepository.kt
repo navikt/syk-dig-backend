@@ -1,20 +1,21 @@
 package no.nav.sykdig.utenlandsk.db
 
 import java.sql.ResultSet
-import java.sql.Timestamp
-import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 import no.nav.sykdig.generated.types.Avvisingsgrunn
 import no.nav.sykdig.generated.types.PeriodeInput
 import no.nav.sykdig.generated.types.PeriodeType
 import no.nav.sykdig.shared.AktivitetIkkeMulig
+import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.Diagnose
 import no.nav.sykdig.shared.Gradert
 import no.nav.sykdig.shared.MedisinskVurdering
 import no.nav.sykdig.shared.Periode
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.jsonMapper
+import no.nav.sykdig.shared.toPGObject
 import no.nav.sykdig.shared.utils.getDiagnoseText
 import no.nav.sykdig.utenlandsk.models.DokumentDbModel
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
@@ -22,266 +23,143 @@ import no.nav.sykdig.utenlandsk.models.RegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.SDSykmelding
 import no.nav.sykdig.utenlandsk.models.SykmeldingUnderArbeid
 import no.nav.sykdig.utenlandsk.models.UtenlandskSykmelding
-import org.postgresql.util.PGobject
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
-import org.springframework.stereotype.Repository
-import org.springframework.transaction.annotation.Transactional
 import tools.jackson.module.kotlin.readValue
 
-@Transactional
-@Repository
-class OppgaveRepository(private val namedParameterJdbcTemplate: NamedParameterJdbcTemplate) {
-    fun lagreOppgave(digitaliseringsoppgave: OppgaveDbModel) {
-        namedParameterJdbcTemplate.update(
-            """
+class OppgaveRepository(private val db: Database) {
+    suspend fun lagreOppgave(digitaliseringsoppgave: OppgaveDbModel) =
+        db.transaction {
+            db.update(
+                """
             INSERT INTO oppgave(oppgave_id, fnr, journalpost_id, dokumentinfo_id, opprettet, ferdigstilt, dokumenter, source)
-            VALUES (:oppgave_id, :fnr, :journalpost_id, :dokumentinfo_id, :opprettet, :ferdigstilt, :dokumenter, :source) on conflict(oppgave_id) do nothing ;
-        """,
-            MapSqlParameterSource()
-                .addValue("oppgave_id", digitaliseringsoppgave.oppgaveId)
-                .addValue("fnr", digitaliseringsoppgave.fnr)
-                .addValue("journalpost_id", digitaliseringsoppgave.journalpostId)
-                .addValue("dokumentinfo_id", digitaliseringsoppgave.dokumentInfoId)
-                .addValue("dokumenter", digitaliseringsoppgave.dokumenter.toPGObject())
-                .addValue("opprettet", Timestamp.from(digitaliseringsoppgave.opprettet.toInstant()))
-                .addValue(
-                    "ferdigstilt",
-                    digitaliseringsoppgave.ferdigstilt?.let {
-                        Timestamp.from(digitaliseringsoppgave.ferdigstilt.toInstant())
-                    },
-                )
-                .addValue("source", digitaliseringsoppgave.source),
-        )
-        namedParameterJdbcTemplate.update(
-            """
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (oppgave_id) DO NOTHING
+            """,
+                digitaliseringsoppgave.oppgaveId,
+                digitaliseringsoppgave.fnr,
+                digitaliseringsoppgave.journalpostId,
+                digitaliseringsoppgave.dokumentInfoId,
+                digitaliseringsoppgave.opprettet,
+                digitaliseringsoppgave.ferdigstilt,
+                digitaliseringsoppgave.dokumenter.toPGObject(),
+                digitaliseringsoppgave.source,
+            )
+            db.update(
+                """
             INSERT INTO sykmelding(sykmelding_id, oppgave_id, type, sykmelding, endret_av, timestamp)
-            VALUES (:sykmelding_id, :oppgave_id, :type, :sykmelding, :endret_av, :timestamp) on conflict (sykmelding_id, timestamp) do nothing;
-        """,
-            mapOf(
-                "sykmelding_id" to digitaliseringsoppgave.sykmeldingId,
-                "oppgave_id" to digitaliseringsoppgave.oppgaveId,
-                "type" to digitaliseringsoppgave.type,
-                "sykmelding" to digitaliseringsoppgave.sykmelding?.toPGObject(),
-                "endret_av" to digitaliseringsoppgave.endretAv,
-                "timestamp" to Timestamp.from(digitaliseringsoppgave.timestamp.toInstant()),
-            ),
-        )
-    }
-
-    fun getOppgaveBySykmeldingId(sykmeldingId: String): OppgaveDbModel? {
-        return namedParameterJdbcTemplate
-            .query(
-                """SELECT o.oppgave_id,
-               o.fnr,
-               o.journalpost_id,
-               o.dokumentinfo_id,
-               o.dokumenter,
-               o.opprettet,
-               o.ferdigstilt,
-               o.avvisings_grunn,
-               o.tilbake_til_gosys,
-               s.sykmelding_id,
-               s.type,
-               s.sykmelding,
-               s.endret_av,
-               s.timestamp,
-               o.source
-        FROM sykmelding s
-                 INNER JOIN oppgave o ON o.oppgave_id = s.oppgave_id
-        WHERE s.timestamp = (SELECT MAX(timestamp)
-                             FROM sykmelding
-                             WHERE sykmelding_id = s.sykmelding_id)
-        and  s.sykmelding_id = :sykmelding_id;
+            VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (sykmelding_id, timestamp) DO NOTHING
             """,
-                mapOf("sykmelding_id" to sykmeldingId),
-            ) { resultSet, _ ->
-                resultSet.toDigitaliseringsoppgave()
+                digitaliseringsoppgave.sykmeldingId.toString(),
+                digitaliseringsoppgave.oppgaveId,
+                digitaliseringsoppgave.type,
+                digitaliseringsoppgave.sykmelding?.toPGObject(),
+                digitaliseringsoppgave.endretAv,
+                digitaliseringsoppgave.timestamp,
+            )
+        }
+
+    private val selectOppgave =
+        """
+        SELECT o.*, s.sykmelding_id, s.type, s.sykmelding, s.endret_av, s.timestamp
+        FROM oppgave o INNER JOIN sykmelding s ON o.oppgave_id = s.oppgave_id
+    """
+
+    suspend fun getOppgaveBySykmeldingId(sykmeldingId: String): OppgaveDbModel? =
+        db.query(
+                "$selectOppgave WHERE s.sykmelding_id = ? ORDER BY s.timestamp DESC LIMIT 1",
+                sykmeldingId,
+            ) {
+                it.toDigitaliseringsoppgave()
             }
             .firstOrNull()
-    }
 
-    fun getOppgave(oppgaveId: String): OppgaveDbModel? {
-        return namedParameterJdbcTemplate
-            .query(
-                """SELECT o.oppgave_id,
-                           fnr,
-                           journalpost_id,
-                           dokumentinfo_id,
-                           dokumenter,
-                           opprettet,
-                           ferdigstilt,
-                           avvisings_grunn,
-                           tilbake_til_gosys,
-                           sykmelding_id,
-                           type,
-                           s.sykmelding,
-                           endret_av,
-                           timestamp,
-                           source
-                    FROM oppgave AS o
-                             INNER JOIN sykmelding AS s ON o.oppgave_id = s.oppgave_id
-                        AND s.timestamp = (SELECT MAX(timestamp)
-                                           FROM sykmelding
-                                           WHERE oppgave_id = o.oppgave_id)
-                    WHERE o.oppgave_id = :oppgave_id;
-            """,
-                mapOf("oppgave_id" to oppgaveId),
-            ) { resultSet, _ ->
-                resultSet.toDigitaliseringsoppgave()
+    suspend fun getOppgave(oppgaveId: String): OppgaveDbModel? =
+        db.query(
+                "$selectOppgave WHERE o.oppgave_id = ? ORDER BY s.timestamp DESC LIMIT 1",
+                oppgaveId,
+            ) {
+                it.toDigitaliseringsoppgave()
             }
             .firstOrNull()
-    }
 
-    @Transactional
-    fun updateOppgave(
+    suspend fun updateOppgave(
         oppgave: OppgaveDbModel,
         sykmelding: SykmeldingUnderArbeid,
         navEpost: String,
         ferdigstilles: Boolean,
-    ) {
-        if (ferdigstilles) {
-            namedParameterJdbcTemplate.update(
-                """
-                UPDATE oppgave
-                SET ferdigstilt = :ferdigstilt
-                WHERE oppgave_id = :oppgave_id
-                """
-                    .trimIndent(),
-                mapOf(
-                    "oppgave_id" to oppgave.oppgaveId,
-                    "ferdigstilt" to Timestamp.from(Instant.now()),
-                ),
-            )
+    ) =
+        db.transaction {
+            if (ferdigstilles) {
+                db.update(
+                    "UPDATE oppgave SET ferdigstilt = ? WHERE oppgave_id = ?",
+                    OffsetDateTime.now(),
+                    oppgave.oppgaveId,
+                )
+            }
+            updateSykmelding(oppgave, navEpost, sykmelding)
         }
-        updateSykmelding(oppgave, navEpost, sykmelding)
-    }
 
-    fun updateSykmelding(
-        oppgave: OppgaveDbModel,
-        navEpost: String,
-        sykmelding: SykmeldingUnderArbeid,
-    ) {
-        namedParameterJdbcTemplate.update(
-            """
-            INSERT INTO sykmelding(sykmelding_id, oppgave_id, type, sykmelding, endret_av, timestamp)
-            VALUES (:sykmelding_id, :oppgave_id, :type, :sykmelding, :endret_av, :timestamp)
-            """
-                .trimIndent(),
-            mapOf(
-                "sykmelding_id" to oppgave.sykmeldingId.toString(),
-                "oppgave_id" to oppgave.oppgaveId,
-                "type" to oppgave.type,
-                "endret_av" to navEpost,
-                "timestamp" to Timestamp.from(Instant.now()),
-                "sykmelding" to sykmelding.toPGObject(),
-            ),
-        )
-    }
-
-    @Transactional
-    fun ferdigstillOppgaveGosys(
+    suspend fun updateSykmelding(
         oppgave: OppgaveDbModel,
         navEpost: String,
         sykmelding: SykmeldingUnderArbeid?,
     ) {
-        namedParameterJdbcTemplate.update(
+        db.update(
             """
             INSERT INTO sykmelding(sykmelding_id, oppgave_id, type, sykmelding, endret_av, timestamp)
-            VALUES (:sykmelding_id, :oppgave_id, :type, :sykmelding, :endret_av, :timestamp)
-            """
-                .trimIndent(),
-            mapOf(
-                "sykmelding_id" to oppgave.sykmeldingId.toString(),
-                "oppgave_id" to oppgave.oppgaveId,
-                "type" to oppgave.type,
-                "endret_av" to navEpost,
-                "timestamp" to Timestamp.from(Instant.now()),
-                "sykmelding" to sykmelding?.toPGObject(),
-            ),
-        )
-        namedParameterJdbcTemplate.update(
-            """
-            UPDATE oppgave
-            SET ferdigstilt = :ferdigstilt,
-                tilbake_til_gosys = :tilbake_til_gosys
-            WHERE oppgave_id = :oppgave_id
-            """
-                .trimIndent(),
-            mapOf(
-                "oppgave_id" to oppgave.oppgaveId,
-                "ferdigstilt" to Timestamp.from(Instant.now()),
-                "tilbake_til_gosys" to true,
-            ),
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            oppgave.sykmeldingId.toString(),
+            oppgave.oppgaveId,
+            oppgave.type,
+            sykmelding?.toPGObject(),
+            navEpost,
+            OffsetDateTime.now(),
         )
     }
 
-    @Transactional
-    fun ferdigstillAvvistOppgave(
+    suspend fun ferdigstillOppgaveGosys(
+        oppgave: OppgaveDbModel,
+        navEpost: String,
+        sykmelding: SykmeldingUnderArbeid?,
+    ) =
+        db.transaction {
+            updateSykmelding(oppgave, navEpost, sykmelding)
+            db.update(
+                "UPDATE oppgave SET ferdigstilt = ?, tilbake_til_gosys = true WHERE oppgave_id = ?",
+                OffsetDateTime.now(),
+                oppgave.oppgaveId,
+            )
+        }
+
+    suspend fun ferdigstillAvvistOppgave(
         oppgave: OppgaveDbModel,
         navEpost: String,
         sykmelding: SykmeldingUnderArbeid?,
         avvisningsgrunn: Avvisingsgrunn,
-    ) {
-        namedParameterJdbcTemplate.update(
-            """
-            INSERT INTO sykmelding(sykmelding_id, oppgave_id, type, sykmelding, endret_av, timestamp)
-            VALUES (:sykmelding_id, :oppgave_id, :type, :sykmelding, :endret_av, :timestamp)
-            """
-                .trimIndent(),
-            mapOf(
-                "sykmelding_id" to oppgave.sykmeldingId.toString(),
-                "oppgave_id" to oppgave.oppgaveId,
-                "type" to oppgave.type,
-                "endret_av" to navEpost,
-                "timestamp" to Timestamp.from(Instant.now()),
-                "sykmelding" to sykmelding?.toPGObject(),
-            ),
-        )
-        namedParameterJdbcTemplate.update(
-            """
-            UPDATE oppgave
-            SET ferdigstilt = :ferdigstilt,
-                avvisings_grunn = :avvisings_grunn
-            WHERE oppgave_id = :oppgave_id
-            """
-                .trimIndent(),
-            mapOf(
-                "oppgave_id" to oppgave.oppgaveId,
-                "ferdigstilt" to Timestamp.from(Instant.now()),
-                "avvisings_grunn" to avvisningsgrunn.name,
-            ),
-        )
-    }
+    ) =
+        db.transaction {
+            updateSykmelding(oppgave, navEpost, sykmelding)
+            db.update(
+                "UPDATE oppgave SET ferdigstilt = ?, avvisings_grunn = ? WHERE oppgave_id = ?",
+                OffsetDateTime.now(),
+                avvisningsgrunn.name,
+                oppgave.oppgaveId,
+            )
+        }
 
-    @Transactional
-    fun getLastSykmelding(oppgaveId: String): SykmeldingUnderArbeid? {
-        return namedParameterJdbcTemplate
-            .query(
-                """SELECT s.sykmelding
-                    FROM sykmelding AS s
-                             INNER JOIN oppgave AS o ON s.oppgave_id = o.oppgave_id
-                        AND s.timestamp = (SELECT MAX(timestamp)
-                                           FROM sykmelding
-                                           WHERE oppgave_id = o.oppgave_id)
-                    WHERE s.oppgave_id = :oppgave_id;
-            """,
-                mapOf("oppgave_id" to oppgaveId),
-            ) { resultSet, _ ->
-                resultSet.toSykmeldingUnderArbeid()
+    suspend fun getLastSykmelding(oppgaveId: String): SykmeldingUnderArbeid? =
+        db.query(
+                "SELECT sykmelding FROM sykmelding WHERE oppgave_id = ? ORDER BY timestamp DESC LIMIT 1",
+                oppgaveId,
+            ) {
+                it.toSykmeldingUnderArbeid()
             }
             .firstOrNull()
-    }
 
-    fun updateDocuments(oppgaveId: String, dokumenter: List<DokumentDbModel>) {
-        namedParameterJdbcTemplate.update(
-            """
-            UPDATE oppgave
-            SET dokumenter = :dokumenter
-            WHERE oppgave_id = :oppgave_id
-            """
-                .trimIndent(),
-            mapOf("oppgave_id" to oppgaveId, "dokumenter" to dokumenter.toPGObject()),
+    suspend fun updateDocuments(oppgaveId: String, dokumenter: List<DokumentDbModel>) {
+        db.update(
+            "UPDATE oppgave SET dokumenter = ? WHERE oppgave_id = ?",
+            dokumenter.toPGObject(),
+            oppgaveId,
         )
     }
 }
@@ -406,12 +284,6 @@ private fun RegisterOppgaveValues.mapToMedisinskVurdering() =
         yrkesskadeDato = null,
     )
 
-fun <T> T.toPGObject() =
-    PGobject().also {
-        it.type = "json"
-        it.value = jsonMapper.writeValueAsString(this)
-    }
-
 private fun ResultSet.toDigitaliseringsoppgave(): OppgaveDbModel =
     OppgaveDbModel(
         oppgaveId = getString("oppgave_id"),
@@ -436,7 +308,7 @@ private fun ResultSet.toDigitaliseringsoppgave(): OppgaveDbModel =
     )
 
 private fun ResultSet.toSykmeldingUnderArbeid(): SykmeldingUnderArbeid? {
-    val sykmeldingJsonb: String = getString("sykmelding") ?: return null
+    val sykmeldingJsonb = getString("sykmelding") ?: return null
 
     return jsonMapper.readValue(sykmeldingJsonb, SykmeldingUnderArbeid::class.java)
 }

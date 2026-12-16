@@ -1,9 +1,10 @@
 package no.nav.sykdig.saf
 
-import io.mockk.every
+import io.mockk.coEvery
 import io.mockk.mockk
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.saf.graphql.*
-import org.amshove.kluent.internal.assertFailsWith
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -12,12 +13,12 @@ class SafJournalpostServiceTest {
     private val safJournalpostService = SafJournalpostService(safJournalpostGraphQlClient)
 
     @Test
-    fun `SafJournalpostService finner dokumentInfoId for PDF`() {
+    fun `SafJournalpostService finner dokumentInfoId for PDF`() = runBlocking {
         val journalpostId = "123"
         val sykmeldingId = "syk-456"
         val source = "rina"
 
-        every { safJournalpostGraphQlClient.getJournalpostM2m(eq(journalpostId)) } returns
+        coEvery { safJournalpostGraphQlClient.getJournalpostM2m(eq(journalpostId)) } returns
             SafQueryJournalpost(
                 SafJournalpost(
                     tittel = "tittel",
@@ -50,45 +51,46 @@ class SafJournalpostServiceTest {
     }
 
     @Test
-    fun `SafJournalpostService returnerer null hvis journalposten er journalført allerede`() {
-        val journalpostId = "123"
-        val sykmeldingId = "syk-456"
-        val source = "rina"
+    fun `SafJournalpostService returnerer null hvis journalposten er journalført allerede`() =
+        runBlocking {
+            val journalpostId = "123"
+            val sykmeldingId = "syk-456"
+            val source = "rina"
 
-        every { safJournalpostGraphQlClient.getJournalpostM2m(journalpostId) } returns
-            SafQueryJournalpost(
-                SafJournalpost(
-                    tittel = "tittel",
-                    journalstatus = Journalstatus.JOURNALFOERT,
-                    dokumenter =
-                        listOf(
-                            DokumentInfo(
-                                dokumentInfoId = "dok1",
-                                tittel = "Dokument 1",
-                                dokumentvarianter =
-                                    listOf(Dokumentvariant(variantformat = "ARKIV")),
-                                brevkode = "",
-                            )
-                        ),
-                    kanal = "EESSI",
-                    avsenderMottaker = null,
-                    bruker = null,
-                    tema = null,
-                    journalposttype = null,
-                    journalfortAvNavn = "tsm:journey",
+            coEvery { safJournalpostGraphQlClient.getJournalpostM2m(journalpostId) } returns
+                SafQueryJournalpost(
+                    SafJournalpost(
+                        tittel = "tittel",
+                        journalstatus = Journalstatus.JOURNALFOERT,
+                        dokumenter =
+                            listOf(
+                                DokumentInfo(
+                                    dokumentInfoId = "dok1",
+                                    tittel = "Dokument 1",
+                                    dokumentvarianter =
+                                        listOf(Dokumentvariant(variantformat = "ARKIV")),
+                                    brevkode = "",
+                                )
+                            ),
+                        kanal = "EESSI",
+                        avsenderMottaker = null,
+                        bruker = null,
+                        tema = null,
+                        journalposttype = null,
+                        journalfortAvNavn = "tsm:journey",
+                    )
                 )
-            )
-        val result = safJournalpostService.getDokumenterM2m(journalpostId, sykmeldingId, source)
-        assertNull(result)
-    }
+            val result = safJournalpostService.getDokumenterM2m(journalpostId, sykmeldingId, source)
+            assertNull(result)
+        }
 
     @Test
-    fun `SafJournalpostService kaster feil hvis dokumentliste ikke inneholder PDF`() {
+    fun `SafJournalpostService kaster feil hvis dokumentliste ikke inneholder PDF`() = runBlocking {
         val journalpostId = "123"
         val sykmeldingId = "syk-456"
         val source = "rina"
 
-        every { safJournalpostGraphQlClient.getJournalpostM2m(journalpostId) } returns
+        coEvery { safJournalpostGraphQlClient.getJournalpostM2m(journalpostId) } returns
             SafQueryJournalpost(
                 SafJournalpost(
                     tittel = "tittel",
@@ -120,9 +122,9 @@ class SafJournalpostServiceTest {
     }
 
     @Test
-    fun `er ikke journalført fordi status er mottatt`() {
+    fun `er ikke journalført fordi status er mottatt`() = runBlocking {
         val journalpostId = "123"
-        every { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
+        coEvery { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
             SafQueryJournalpostNasjonal(
                 journalpost = SafJournalpostNasjonal(journalstatus = Journalstatus.MOTTATT)
             )
@@ -131,18 +133,18 @@ class SafJournalpostServiceTest {
     }
 
     @Test
-    fun `er ikke journalført fordi safjournalpost er null`() {
+    fun `er ikke journalført fordi safjournalpost er null`() = runBlocking {
         val journalpostId = "123"
-        every { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
+        coEvery { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
             SafQueryJournalpostNasjonal(journalpost = null)
         val erIkkeJournalfort = safJournalpostService.erIkkeJournalfort(journalpostId)
         assertFalse(erIkkeJournalfort)
     }
 
     @Test
-    fun `er journalført fordi status er ukjent`() {
+    fun `er journalført fordi status er ukjent`() = runBlocking {
         val journalpostId = "123"
-        every { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
+        coEvery { safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId) } returns
             SafQueryJournalpostNasjonal(journalpost = SafJournalpostNasjonal(Journalstatus.UKJENT))
 
         val erIkkeJournalfort = safJournalpostService.erIkkeJournalfort(journalpostId)

@@ -1,61 +1,53 @@
 package no.nav.sykdig.utenlandsk.db
 
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
 import no.nav.sykdig.utenlandsk.poststed.PostInformasjon
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
-import org.springframework.transaction.annotation.Transactional
 
-@Transactional
 class PoststedRepositoryTest : IntegrationTest() {
-    @Autowired lateinit var poststedRepository: PoststedRepository
+    private val poststedRepository = PoststedRepository(db)
 
     @BeforeEach
-    fun before() {
-        poststedRepository.lagrePostinformasjonForTest(
+    fun before() = runBlocking {
+        poststedRepository.oppdaterPoststed(
             listOf(
                 PostInformasjon("0484", "OSLO"),
                 PostInformasjon("5341", "STRAUME"),
                 PostInformasjon("5365", "TURØY"),
                 PostInformasjon("5449", "BØMLO"),
                 PostInformasjon("9609", "NORDRE SEILAND"),
-            )
+            ),
+            UUID.randomUUID(),
         )
     }
 
-    @AfterEach
-    fun after() {
-        namedParameterJdbcTemplate.update("DELETE FROM postinformasjon", MapSqlParameterSource())
-    }
-
     @Test
-    fun getPoststedHenterPoststed() {
+    fun getPoststedHenterPoststed() = runBlocking {
         val poststed = poststedRepository.getPoststed("5341")
 
         assertEquals("STRAUME", poststed)
     }
 
     @Test
-    fun getPoststedGirNullHvisPostnummerIkkeFinnes() {
+    fun getPoststedGirNullHvisPostnummerIkkeFinnes() = runBlocking {
         val poststed = poststedRepository.getPoststed("0101")
 
         assertEquals(null, poststed)
     }
 
     @Test
-    fun getAllePoststederHenterAllePoststeder() {
+    fun getAllePoststederHenterAllePoststeder() = runBlocking {
         val allePoststeder = poststedRepository.getAllePoststeder()
 
         assertEquals(5, allePoststeder.size)
     }
 
     @Test
-    fun oppdaterPoststedSletterPoststed() {
+    fun oppdaterPoststedSletterPoststed() = runBlocking {
         poststedRepository.oppdaterPoststed(
             listOf(
                 PostInformasjon("0484", "OSLO"),
@@ -72,7 +64,7 @@ class PoststedRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun oppdaterPoststedLeggerTilPoststed() {
+    fun oppdaterPoststedLeggerTilPoststed() = runBlocking {
         poststedRepository.oppdaterPoststed(
             listOf(
                 PostInformasjon("0484", "OSLO"),
@@ -91,7 +83,7 @@ class PoststedRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun oppdaterPoststedSletterLeggerTilOgOppdatererPoststed() {
+    fun oppdaterPoststedSletterLeggerTilOgOppdatererPoststed() = runBlocking {
         poststedRepository.oppdaterPoststed(
             listOf(
                 PostInformasjon("0484", "OSLO"),
@@ -111,7 +103,7 @@ class PoststedRepositoryTest : IntegrationTest() {
     }
 
     @Test
-    fun oppdaterPoststedEndrerIngentingHvisIngenEndringer() {
+    fun oppdaterPoststedEndrerIngentingHvisIngenEndringer() = runBlocking {
         val allePoststeder = poststedRepository.getAllePoststeder()
 
         poststedRepository.oppdaterPoststed(

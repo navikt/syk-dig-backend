@@ -9,7 +9,6 @@ import no.nav.sykdig.nasjonal.db.models.NasjonalManuellOppgaveDAO
 import no.nav.sykdig.nasjonal.models.PapirSmRegistering
 import org.amshove.kluent.internal.assertEquals
 import org.junit.jupiter.api.Assertions
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class NasjonalOppgaveRepositoryTest : IntegrationTest() {
@@ -48,8 +47,6 @@ class NasjonalOppgaveRepositoryTest : IntegrationTest() {
         assertEquals(null, nasjonalOppgaveRepository.findBySykmeldingId("3"))
         assertEquals("4", nasjonalOppgaveRepository.findBySykmeldingId("4")?.sykmeldingId)
     }
-
-    @BeforeEach fun setup() = runBlocking { nasjonalOppgaveRepository.deleteAll() }
 
     fun testData(id: UUID?, sykmeldingId: String): NasjonalManuellOppgaveDAO {
         return NasjonalManuellOppgaveDAO(

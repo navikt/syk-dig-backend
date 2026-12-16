@@ -2,16 +2,13 @@ package no.nav.sykdig.shared.kafka
 
 import no.nav.sykdig.shared.ReceivedSykmelding
 import no.nav.sykdig.shared.config.kafka.OK_SYKMELDING_TOPIC
-import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.clients.producer.ProducerRecord
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.stereotype.Component
 
-@Component
 class SykmeldingProducer(
-    private val kafkaProducer: KafkaProducer<String, ReceivedSykmelding>,
-    @param:Value("\${nais.appname}") private val appName: String,
-    @param:Value("\${nais.namespace}") private val namespace: String,
+    private val kafkaProducer: Producer<String, ReceivedSykmelding>,
+    private val appName: String,
+    private val namespace: String,
 ) {
     private final val SOURCE_NAMESPACE = "source-namespace"
     private final val SOURCE_APP = "source-app"

@@ -1,5 +1,6 @@
 package no.nav.sykdig.nasjonal.helsenett
 
+import kotlinx.coroutines.CancellationException
 import net.logstash.logback.argument.StructuredArguments
 import no.nav.sykdig.nasjonal.helsenett.client.HelsenettClient
 import no.nav.sykdig.nasjonal.helsenett.client.SmtssClient
@@ -12,9 +13,7 @@ import no.nav.sykdig.shared.LoggingMeta
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.exceptions.SykmelderNotFoundException
 import no.nav.sykdig.shared.securelog
-import org.springframework.stereotype.Service
 
-@Service
 class SykmelderService(
     private val helsenettClient: HelsenettClient,
     private val personService: PersonService,
@@ -23,7 +22,7 @@ class SykmelderService(
     val log = applog()
     val securelog = securelog()
 
-    fun getSykmelder(hprNummer: String, callId: String): Sykmelder {
+    suspend fun getSykmelder(hprNummer: String, callId: String): Sykmelder {
         val hprPadded = padHpr(hprNummer.trim())
         val behandler = helsenettClient.getBehandler(hprPadded, callId)
         securelog.info("hentet behandler: ${behandler.fnr} hprNummer: $hprNummer, callId=$callId")
@@ -68,13 +67,19 @@ class SykmelderService(
         return sykmelder
     }
 
-    fun getSykmelderForAvvistOppgave(hpr: String?, callId: String, oppgaveId: Int): Sykmelder {
+    suspend fun getSykmelderForAvvistOppgave(
+        hpr: String?,
+        callId: String,
+        oppgaveId: Int,
+    ): Sykmelder {
         try {
             log.info("Henter sykmelder fra HPR og PDL for oppgaveid $oppgaveId")
             if (hpr.isNullOrBlank()) {
                 return getDefaultSykmelder()
             }
             return getSykmelder(hpr, callId)
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
             log.error(ex.message, ex)
             return getDefaultSykmelder()

@@ -4,23 +4,20 @@ import no.nav.sykdig.utenlandsk.db.JournalpostSykmeldingRepository
 import no.nav.sykdig.utenlandsk.models.CreateSykmeldingKafkaMessage
 import no.nav.sykdig.utenlandsk.models.JournalpostMetadata
 import no.nav.sykdig.utenlandsk.models.Metadata
-import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Qualifier
-import org.springframework.stereotype.Service
 
-@Service
 class SykmeldingService(
-    private val sykmeldingKafkaProducer: KafkaProducer<String, CreateSykmeldingKafkaMessage>,
+    private val sykmeldingKafkaProducer: Producer<String, CreateSykmeldingKafkaMessage>,
     private val journalpostSykmeldingRepository: JournalpostSykmeldingRepository,
-    @Qualifier("sykmeldingTopic") private val sykmeldingTopic: String,
 ) {
     companion object {
+        private const val sykmeldingTopic = "teamsykmelding.opprett-sykmelding"
         private val log = LoggerFactory.getLogger(this::class.java)
     }
 
-    fun createSykmelding(journalpostId: String, tema: String) {
+    suspend fun createSykmelding(journalpostId: String, tema: String) {
         try {
             val journalpostSykmelding =
                 journalpostSykmeldingRepository.getJournalpostSykmelding(journalpostId)

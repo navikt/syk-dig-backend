@@ -1,19 +1,45 @@
 package no.nav.sykdig.nasjonal.db
 
-import java.util.*
+import java.time.OffsetDateTime
+import java.util.UUID
 import no.nav.sykdig.nasjonal.db.models.NasjonalSykmeldingDAO
-import org.springframework.data.jdbc.repository.query.Modifying
-import org.springframework.data.jdbc.repository.query.Query
-import org.springframework.data.repository.CrudRepository
-import org.springframework.stereotype.Repository
-import org.springframework.transaction.annotation.Transactional
+import no.nav.sykdig.shared.Database
+import no.nav.sykdig.shared.jsonMapper
+import no.nav.sykdig.shared.toPGObject
+import tools.jackson.module.kotlin.readValue
 
-@Transactional
-@Repository
-interface NasjonalSykmeldingRepository : CrudRepository<NasjonalSykmeldingDAO, UUID> {
-    fun findBySykmeldingId(sykmeldingId: String): List<NasjonalSykmeldingDAO>
+class NasjonalSykmeldingRepository(private val db: Database) {
+    suspend fun save(sykmelding: NasjonalSykmeldingDAO): NasjonalSykmeldingDAO {
+        val id =
+            db.query(
+                    """
+            INSERT INTO nasjonal_sykmelding (sykmelding_id, sykmelding, timestamp, ferdigstilt_av, dato_ferdigstilt)
+            VALUES (?, ?, ?, ?, ?) RETURNING id
+            """,
+                    sykmelding.sykmeldingId,
+                    sykmelding.sykmelding.toPGObject(),
+                    sykmelding.timestamp,
+                    sykmelding.ferdigstiltAv,
+                    sykmelding.datoFerdigstilt,
+                ) {
+                    it.getObject("id", UUID::class.java)
+                }
+                .single()
+        return sykmelding.copy(id = id)
+    }
 
-    @Modifying
-    @Query("DELETE FROM nasjonal_sykmelding n WHERE n.sykmelding_id = :sykmeldingId")
-    fun deleteBySykmeldingId(sykmeldingId: String): Int
+    suspend fun findBySykmeldingId(sykmeldingId: String) =
+        db.query("SELECT * FROM nasjonal_sykmelding WHERE sykmelding_id = ?", sykmeldingId) {
+            NasjonalSykmeldingDAO(
+                id = it.getObject("id", UUID::class.java),
+                sykmeldingId = it.getString("sykmelding_id"),
+                sykmelding = jsonMapper.readValue(it.getString("sykmelding")),
+                timestamp = it.getObject("timestamp", OffsetDateTime::class.java),
+                ferdigstiltAv = it.getString("ferdigstilt_av"),
+                datoFerdigstilt = it.getObject("dato_ferdigstilt", OffsetDateTime::class.java),
+            )
+        }
+
+    suspend fun deleteBySykmeldingId(sykmeldingId: String) =
+        db.update("DELETE FROM nasjonal_sykmelding WHERE sykmelding_id = ?", sykmeldingId)
 }

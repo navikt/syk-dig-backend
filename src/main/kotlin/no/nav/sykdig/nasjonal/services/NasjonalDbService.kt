@@ -16,10 +16,7 @@ import no.nav.sykdig.shared.ReceivedSykmelding
 import no.nav.sykdig.shared.SporsmalSvar
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.securelog
-import org.springframework.stereotype.Service
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 
-@Service
 class NasjonalDbService(
     private val nasjonalOppgaveRepository: NasjonalOppgaveRepository,
     private val nasjonalSykmeldingRepository: NasjonalSykmeldingRepository,
@@ -27,9 +24,8 @@ class NasjonalDbService(
 
     val log = applog()
     val securelog = securelog()
-    val objectMapper = jacksonMapperBuilder().build()
 
-    fun saveOppgave(
+    suspend fun saveOppgave(
         papirManuellOppgave: PapirManuellOppgave,
         ferdigstilt: Boolean = false,
     ): NasjonalManuellOppgaveDAO {
@@ -59,12 +55,12 @@ class NasjonalDbService(
         }
     }
 
-    fun saveSykmelding(receivedSykmelding: ReceivedSykmelding, veileder: Veileder) {
+    suspend fun saveSykmelding(receivedSykmelding: ReceivedSykmelding, veileder: Veileder) {
         val dao = mapToDaoSykmelding(receivedSykmelding, veileder)
         nasjonalSykmeldingRepository.save(dao)
     }
 
-    fun updateOppgave(
+    suspend fun updateOppgave(
         sykmeldingId: String,
         utfall: String,
         ferdigstiltAv: String,
@@ -100,7 +96,7 @@ class NasjonalDbService(
         return nasjonalOppgaveRepository.save(updatedOppgave)
     }
 
-    fun getOppgaveByOppgaveId(oppgaveId: String): NasjonalManuellOppgaveDAO? {
+    suspend fun getOppgaveByOppgaveId(oppgaveId: String): NasjonalManuellOppgaveDAO? {
         if (!isValidOppgaveId(oppgaveId))
             throw IllegalArgumentException(
                 "Invalid oppgaveId does not contain only alphanumerical characters. oppgaveId: $oppgaveId"
@@ -114,7 +110,7 @@ class NasjonalDbService(
         return oppgave
     }
 
-    fun getOppgaveBySykmeldingId(sykmeldingId: String): NasjonalManuellOppgaveDAO? {
+    suspend fun getOppgaveBySykmeldingId(sykmeldingId: String): NasjonalManuellOppgaveDAO? {
         log.info(
             "papirsykmelding: henter sykmelding med sykmeldingId $sykmeldingId fra nasjonal_manuelloppgave tabell"
         )
@@ -124,11 +120,11 @@ class NasjonalDbService(
         return oppgave
     }
 
-    fun deleteOppgave(sykmeldingId: String): Int {
+    suspend fun deleteOppgave(sykmeldingId: String): Int {
         return nasjonalOppgaveRepository.deleteBySykmeldingId(sykmeldingId)
     }
 
-    fun deleteSykmelding(sykmeldingId: String): Int {
+    suspend fun deleteSykmelding(sykmeldingId: String): Int {
         return nasjonalSykmeldingRepository.deleteBySykmeldingId(sykmeldingId)
     }
 }

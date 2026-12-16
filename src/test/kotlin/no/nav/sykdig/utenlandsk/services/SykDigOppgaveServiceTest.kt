@@ -3,8 +3,8 @@ package no.nav.sykdig.utenlandsk.services
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
-import no.nav.sykdig.SykDigBackendApplication
 import no.nav.sykdig.generated.types.DiagnoseInput
 import no.nav.sykdig.generated.types.PeriodeInput
 import no.nav.sykdig.generated.types.PeriodeType
@@ -13,42 +13,26 @@ import no.nav.sykdig.pdl.Navn
 import no.nav.sykdig.pdl.Person
 import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.UferdigRegisterOppgaveValues
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
-import org.springframework.test.context.bean.override.mockito.MockitoBean
-import org.springframework.transaction.annotation.Transactional
+import org.mockito.kotlin.mock
 
-@SpringBootTest(classes = [SykDigBackendApplication::class])
-@Transactional
 class SykDigOppgaveServiceTest : IntegrationTest() {
-    @MockitoBean lateinit var ferdigstillingService: FerdigstillingService
-
-    lateinit var sykDigOppgaveService: SykDigOppgaveService
-
-    @MockitoBean lateinit var oppgaveClient: OppgaveClient
+    private val sykDigOppgaveService =
+        SykDigOppgaveService(oppgaveRepository, mock(), mock<OppgaveClient>(), db)
 
     @BeforeEach
-    fun setup() {
-        sykDigOppgaveService =
-            SykDigOppgaveService(oppgaveRepository, ferdigstillingService, oppgaveClient)
-        oppgaveRepository.lagreOppgave(
-            createDigitalseringsoppgaveDbModel(oppgaveId = "123", fnr = "12345678910")
-        )
-    }
-
-    @AfterEach
-    fun after() {
-        namedParameterJdbcTemplate.update("DELETE FROM sykmelding", MapSqlParameterSource())
-        namedParameterJdbcTemplate.update("DELETE FROM oppgave", MapSqlParameterSource())
-    }
+    fun setup() =
+        runBlocking<Unit> {
+            oppgaveRepository.lagreOppgave(
+                createDigitalseringsoppgaveDbModel(oppgaveId = "123", fnr = "12345678910")
+            )
+        }
 
     @Test
-    fun henterOppgaveFraDb() {
+    fun henterOppgaveFraDb() = runBlocking {
         val oppgave = sykDigOppgaveService.getOppgave("123")
 
         assertEquals("12345678910", oppgave.fnr)
@@ -60,7 +44,7 @@ class SykDigOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun oppdatererOppgaveIDb() {
+    fun oppdatererOppgaveIDb() = runBlocking {
         sykDigOppgaveService.updateOppgave(
             oppgaveId = "123",
             registerOppgaveValues =
@@ -92,7 +76,7 @@ class SykDigOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun ferdigstillerOppgaveIDb() {
+    fun ferdigstillerOppgaveIDb() = runBlocking {
         sykDigOppgaveService.ferdigstillUtenlandskAvvistOppgave(
             oppgave = createDigitalseringsoppgaveDbModel(oppgaveId = "123", fnr = "12345678910"),
             navEpost = "X987654",

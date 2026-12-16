@@ -1,5 +1,12 @@
 package no.nav.sykdig.dokarkiv
 
+import io.ktor.client.request.accept
+import io.ktor.client.request.header
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.encodeURLPathPart
 import java.util.Locale
 import no.nav.sykdig.dokarkiv.model.*
 import no.nav.sykdig.nasjonal.models.Sykmelder
@@ -8,6 +15,8 @@ import no.nav.sykdig.saf.graphql.AvsenderMottakerIdType
 import no.nav.sykdig.saf.graphql.SafQueryJournalpost
 import no.nav.sykdig.shared.Periode
 import no.nav.sykdig.shared.applog
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.config.DownstreamException
 import no.nav.sykdig.shared.exceptions.IkkeTilgangException
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.shared.securelog
@@ -15,36 +24,23 @@ import no.nav.sykdig.shared.utils.createTitle
 import no.nav.sykdig.shared.utils.createTitleNasjonal
 import no.nav.sykdig.shared.utils.createTitleNavNo
 import no.nav.sykdig.shared.utils.createTitleRina
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
-import org.springframework.http.MediaType
-import org.springframework.http.ResponseEntity
-import org.springframework.resilience.annotation.Retryable
-import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.HttpServerErrorException
-import org.springframework.web.client.RestTemplate
 import tools.jackson.module.kotlin.readValue
 
-@Component
-class DokarkivClient(
-    @Value("\${dokarkiv.url}") private val url: String,
-    private val dokarkivRestTemplate: RestTemplate,
-) {
+class DokarkivClient(private val client: DownstreamClient) {
     val log = applog()
     val securelog = securelog()
 
-    fun updateDocument(journalpostid: String, documentId: String, tittel: String) {
+    suspend fun updateDocument(journalpostid: String, documentId: String, tittel: String) {
         val oppaterDokumentRequest =
             OppdaterDokumentRequest(
                 dokumenter = listOf(DokumentInfo(dokumentInfoId = documentId, tittel = tittel))
             )
-        dokarkivRestTemplate.put("$url/$journalpostid", oppaterDokumentRequest)
+        client.request(HttpMethod.Put, "/${journalpostid.encodeURLPathPart()}") {
+            setBody(oppaterDokumentRequest)
+        }
     }
 
-    fun oppdaterOgFerdigstillUtenlandskJournalpost(
+    suspend fun oppdaterOgFerdigstillUtenlandskJournalpost(
         landAlpha3: String?,
         fnr: String,
         enhet: String,
@@ -76,8 +72,7 @@ class DokarkivClient(
         )
     }
 
-    @Retryable
-    private fun oppdaterUtenlandskJournalpost(
+    private suspend fun oppdaterUtenlandskJournalpost(
         landAlpha3: String?,
         fnr: String,
         dokumentinfoId: String?,
@@ -103,55 +98,21 @@ class DokarkivClient(
         oppdaterJournalpostRequest(body, sykmeldingId, journalpostId)
     }
 
-    @Retryable
-    private fun oppdaterJournalpostRequest(
+    private suspend fun oppdaterJournalpostRequest(
         oppdaterJournalpostRequest: OppdaterJournalpostRequest,
         sykmeldingId: String,
         journalpostId: String,
-    ): ResponseEntity<String> {
-        val headers = HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_JSON
-        headers.accept = listOf(MediaType.APPLICATION_JSON)
-        headers["Nav-Callid"] = sykmeldingId
-
-        try {
-            securelog.info(
-                "createOppdaterJournalpostRequest: ${jsonMapper.writeValueAsString(oppdaterJournalpostRequest)}"
-            )
-            val response =
-                dokarkivRestTemplate.exchange(
-                    "$url/$journalpostId",
-                    HttpMethod.PUT,
-                    HttpEntity(oppdaterJournalpostRequest, headers),
-                    String::class.java,
-                )
-            log.info("Oppdatert journalpost $journalpostId for sykmelding $sykmeldingId")
-            return response
-        } catch (e: HttpClientErrorException) {
-            if (e.statusCode.value() == 401 || e.statusCode.value() == 403) {
-                log.warn(
-                    "Veileder har ikke tilgang til å oppdatere journalpostId $journalpostId: ${e.message}"
-                )
-                throw IkkeTilgangException("Veileder har ikke tilgang til journalpost")
-            } else if (e.statusCode.value() == 400) {
-                log.error(
-                    "HttpClientErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved oppdatering: ${e.message}",
-                    e,
-                )
-            } else {
-                log.error(
-                    "HttpClientErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved oppdatering: ${e.message}",
-                    e,
-                )
-            }
-            throw e
-        } catch (e: HttpServerErrorException) {
-            log.error(
-                "HttpServerErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved oppdatering: ${e.message}",
-                e,
-            )
-            throw e
-        }
+    ) {
+        securelog.info(
+            "createOppdaterJournalpostRequest: ${jsonMapper.writeValueAsString(oppdaterJournalpostRequest)}"
+        )
+        journalpostRequest(
+            HttpMethod.Put,
+            "/${journalpostId.encodeURLPathPart()}",
+            sykmeldingId,
+            oppdaterJournalpostRequest,
+        )
+        log.info("Oppdatert journalpost $journalpostId for sykmelding $sykmeldingId")
     }
 
     private fun createOppdaterUtenlandskJournalpostRequest(
@@ -323,56 +284,42 @@ class DokarkivClient(
         return countries.first { it.alpha3 == landAlpha3.lowercase(Locale.getDefault()) }.alpha2
     }
 
-    @Retryable
-    private fun ferdigstillJournalpost(
+    private suspend fun ferdigstillJournalpost(
         enhet: String,
         journalpostId: String,
         sykmeldingId: String,
-    ): ResponseEntity<String> {
-        val headers = HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_JSON
-        headers.accept = listOf(MediaType.APPLICATION_JSON)
-        headers["Nav-Callid"] = sykmeldingId
-
-        val body = FerdigstillJournalpostRequest(journalfoerendeEnhet = enhet)
-        try {
-            val response =
-                dokarkivRestTemplate.exchange(
-                    "$url/$journalpostId/ferdigstill",
-                    HttpMethod.PATCH,
-                    HttpEntity(body, headers),
-                    String::class.java,
-                )
-            log.info("Ferdigstilt journalpost $journalpostId for sykmelding $sykmeldingId")
-            return response
-        } catch (e: HttpClientErrorException) {
-            if (e.statusCode.value() == 401 || e.statusCode.value() == 403) {
-                log.warn(
-                    "Veileder har ikke tilgang til å ferdigstille journalpostId $journalpostId: ${e.message}"
-                )
-                throw IkkeTilgangException("Veileder har ikke tilgang til journalpost")
-            } else if (e.statusCode.value() == 400) {
-                log.error(
-                    "HttpClientErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved oppdatering: ${e.message}",
-                    e,
-                )
-            } else {
-                log.error(
-                    "HttpClientErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved ferdigstilling: ${e.message}",
-                    e,
-                )
-            }
-            throw e
-        } catch (e: HttpServerErrorException) {
-            log.error(
-                "HttpServerErrorException med responskode ${e.statusCode.value()} fra Dokarkiv ved ferdigstilling: ${e.message}",
-                e,
+    ): String? {
+        val response =
+            journalpostRequest(
+                HttpMethod.Patch,
+                "/${journalpostId.encodeURLPathPart()}/ferdigstill",
+                sykmeldingId,
+                FerdigstillJournalpostRequest(journalfoerendeEnhet = enhet),
             )
-            throw e
-        }
+        log.info("Ferdigstilt journalpost $journalpostId for sykmelding $sykmeldingId")
+        return response.bodyAsText().ifEmpty { null }
     }
 
-    fun oppdaterOgFerdigstillNasjonalJournalpost(
+    private suspend inline fun <reified T> journalpostRequest(
+        method: HttpMethod,
+        path: String,
+        sykmeldingId: String,
+        body: T,
+    ) =
+        try {
+            client.request(method, path) {
+                accept(ContentType.Application.Json)
+                header("Nav-Callid", sykmeldingId)
+                setBody(body)
+            }
+        } catch (e: DownstreamException) {
+            if (e.accessDenied)
+                throw IkkeTilgangException("Veileder har ikke tilgang til journalpost")
+            log.error("Dokarkiv $method feilet med ${e.status} for sykmelding $sykmeldingId")
+            throw e
+        }
+
+    suspend fun oppdaterOgFerdigstillNasjonalJournalpost(
         journalpostId: String,
         dokumentInfoId: String? = null,
         pasientFnr: String,
@@ -393,11 +340,10 @@ class DokarkivClient(
         oppdaterJournalpostRequest(oppdaterJournalpostRequest, sykmeldingId, journalpostId)
 
         return ferdigstillJournalpost(
-                enhet = navEnhet,
-                journalpostId = journalpostId,
-                sykmeldingId = sykmeldingId,
-            )
-            .body
+            enhet = navEnhet,
+            journalpostId = journalpostId,
+            sykmeldingId = sykmeldingId,
+        )
     }
 
     private fun createOppdaterJournalpostNasjonalRequest(

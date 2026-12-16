@@ -4,8 +4,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
-import no.nav.sykdig.SykDigBackendApplication
 import no.nav.sykdig.generated.types.Avvisingsgrunn
 import no.nav.sykdig.gosys.GosysService
 import no.nav.sykdig.gosys.models.GetOppgaveResponse
@@ -15,32 +16,28 @@ import no.nav.sykdig.pdl.Navn
 import no.nav.sykdig.pdl.Person
 import no.nav.sykdig.pdl.PersonService
 import no.nav.sykdig.shared.metrics.MetricRegister
-import no.nav.sykdig.utenlandsk.db.JournalpostSykmeldingRepository
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.mockito.kotlin.mock
 
-@SpringBootTest(classes = [SykDigBackendApplication::class])
 class UtenlandskOppgaveServiceTest : IntegrationTest() {
-    @Autowired lateinit var journalpostSykmeldingRepository: JournalpostSykmeldingRepository
-
-    @MockitoBean lateinit var gosysService: GosysService
-
-    @MockitoBean lateinit var personService: PersonService
-
-    @MockitoBean lateinit var metricRegister: MetricRegister
-
-    @Autowired lateinit var utenlandskOppgaveService: UtenlandskOppgaveService
-
-    @MockitoBean lateinit var ferdigstillingService: FerdigstillingService
+    private val gosysService = mock<GosysService>()
+    private val personService = mock<PersonService>()
+    private val metricRegister = mock<MetricRegister>()
+    private val utenlandskOppgaveService =
+        UtenlandskOppgaveService(
+            SykDigOppgaveService(oppgaveRepository, mock(), mock(), db),
+            gosysService,
+            personService,
+            metricRegister,
+            RegelvalideringService(),
+            db,
+        )
 
     final val sykmeldingId = UUID.randomUUID()
 
@@ -89,7 +86,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     val excpetedAvvisingsgrunn = Avvisingsgrunn.MANGLENDE_DIAGNOSE
 
     @Test
-    fun testJournalpostSykmeldingAvvist() {
+    fun testJournalpostSykmeldingAvvist() = runBlocking {
         journalpostSykmeldingRepository.insertJournalpostId("journalpostAvvist")
         val oppgave =
             oppgaveMock.copy(
@@ -130,7 +127,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun testJournalpostSykmeldingAvvist2() {
+    fun testJournalpostSykmeldingAvvist2() = runBlocking {
         val journalpostId = "journalpostAvvist2"
         val oppgaveId1 = "journalpostAvvist-oppgave-avvist-2"
         val oppgaveId2 = "journalpostAvvist-oppgave-avvist-3"
@@ -182,7 +179,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun testJournalpostSykmelding() {
+    fun testJournalpostSykmelding() = runBlocking {
         journalpostSykmeldingRepository.insertJournalpostId("journalpostAvvist")
         val oppgave =
             oppgaveMock.copy(
@@ -197,7 +194,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun testAvvisOk() {
+    fun testAvvisOk() = runBlocking {
         val oppgave = oppgaveMock.copy(oppgaveId = "3", sykmeldingId = UUID.randomUUID())
         oppgaveRepository.lagreOppgave(oppgave)
         Mockito.`when`(gosysService.hentOppgave(oppgave.oppgaveId, oppgave.sykmeldingId.toString()))
@@ -236,7 +233,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun testAvvisRollbackVedFeil() {
+    fun testAvvisRollbackVedFeil() = runBlocking {
         oppgaveRepository.lagreOppgave(oppgaveMock)
 
         Mockito.`when`(gosysService.hentOppgave(oppgaveId, sykmeldingId.toString())).thenAnswer {
@@ -270,24 +267,26 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
                 )
             }
 
-        assertThrows<RuntimeException> {
-            utenlandskOppgaveService.avvisOppgave(
-                oppgaveMock.oppgaveId,
-                "Z123456",
-                "Z123456@trygdeetaten.no",
-                "0393",
-                excpetedAvvisingsgrunn,
-                null,
-            )
-        }
+        val error =
+            assertFailsWith<RuntimeException> {
+                utenlandskOppgaveService.avvisOppgave(
+                    oppgaveMock.oppgaveId,
+                    "Z123456",
+                    "Z123456@trygdeetaten.no",
+                    "0393",
+                    excpetedAvvisingsgrunn,
+                    null,
+                )
+            }
 
+        assertEquals("Real bad error", error.message)
         val oppgave = utenlandskOppgaveService.getDigitaiseringsoppgave(oppgaveMock.oppgaveId)
 
         assertNull(oppgave.oppgaveDbModel.ferdigstilt)
     }
 
     @Test
-    fun testAvvisAnnet() {
+    fun testAvvisAnnet() = runBlocking {
         val oppgave = oppgaveMock.copy(oppgaveId = "2", sykmeldingId = UUID.randomUUID())
         oppgaveRepository.lagreOppgave(oppgave)
         Mockito.`when`(gosysService.hentOppgave(oppgave.oppgaveId, oppgave.sykmeldingId.toString()))
@@ -328,7 +327,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
     }
 
     @Test
-    fun testAvvisAnnetRollbackVedFeil() {
+    fun testAvvisAnnetRollbackVedFeil() = runBlocking {
         oppgaveRepository.lagreOppgave(oppgaveMock)
 
         val excpetedAvvisingsgrunnAnnet = Avvisingsgrunn.ANNET
@@ -364,7 +363,7 @@ class UtenlandskOppgaveServiceTest : IntegrationTest() {
                 )
             }
 
-        assertThrows<RuntimeException> {
+        assertFailsWith<RuntimeException> {
             utenlandskOppgaveService.avvisOppgave(
                 oppgaveMock.oppgaveId,
                 "Z123456",

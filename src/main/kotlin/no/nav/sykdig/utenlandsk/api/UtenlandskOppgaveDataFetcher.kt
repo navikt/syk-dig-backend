@@ -1,14 +1,7 @@
 package no.nav.sykdig.utenlandsk.api
 
-import com.netflix.graphql.dgs.DgsComponent
-import com.netflix.graphql.dgs.DgsMutation
-import com.netflix.graphql.dgs.DgsQuery
-import com.netflix.graphql.dgs.InputArgument
-import com.netflix.graphql.dgs.exceptions.DgsEntityNotFoundException
-import graphql.schema.DataFetchingEnvironment
 import kotlin.contracts.ExperimentalContracts
 import kotlin.contracts.contract
-import no.nav.sykdig.generated.DgsConstants
 import no.nav.sykdig.generated.types.Avvisingsgrunn
 import no.nav.sykdig.generated.types.DiagnoseInput
 import no.nav.sykdig.generated.types.DigitaliseringsoppgaveResult
@@ -20,29 +13,30 @@ import no.nav.sykdig.generated.types.OppdatertSykmeldingStatusEnum
 import no.nav.sykdig.generated.types.SykmeldingUnderArbeidStatus
 import no.nav.sykdig.generated.types.SykmeldingUnderArbeidValues
 import no.nav.sykdig.shared.applog
+import no.nav.sykdig.shared.config.currentUser
 import no.nav.sykdig.shared.exceptions.ClientException
+import no.nav.sykdig.shared.exceptions.NoOppgaveException
 import no.nav.sykdig.shared.utils.toOffsetDateTimeAtNoon
 import no.nav.sykdig.shared.utils.validateDiagnose
+import no.nav.sykdig.tilgangskontroll.OppgaveSecurityService
+import no.nav.sykdig.tilgangskontroll.requireAccess
 import no.nav.sykdig.utenlandsk.mapping.mapToDigitaliseringsoppgave
 import no.nav.sykdig.utenlandsk.mapping.mapToDigitalisertSykmelding
 import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.RegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.UferdigRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.services.UtenlandskOppgaveService
-import org.springframework.security.access.prepost.PreAuthorize
 
-@DgsComponent
-class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppgaveService) {
+class UtenlandskOppgaveDataFetcher(
+    private val utenlandskOppgaveService: UtenlandskOppgaveService,
+    private val security: OppgaveSecurityService,
+) {
     companion object {
         private val log = applog()
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToUtenlandskSykmelding(#sykmeldingId)")
-    @DgsQuery(field = DgsConstants.QUERY.DigitalisertSykmelding)
-    fun getDigitalisertSykmelding(
-        @InputArgument sykmeldingId: String,
-        dfe: DataFetchingEnvironment,
-    ): DigitalisertSykmeldingResult? {
+    suspend fun getDigitalisertSykmelding(sykmeldingId: String): DigitalisertSykmeldingResult {
+        requireAccess(security.hasAccessToUtenlandskSykmelding(sykmeldingId))
         val oppgave = utenlandskOppgaveService.getDigitalisertSykmelding(sykmeldingId)
         val state = utenlandskOppgaveService.checkOppgaveState(oppgave.oppgaveDbModel)
         if (state != OppdatertSykmeldingStatusEnum.FERDIGSTILT) {
@@ -51,13 +45,9 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
         return mapToDigitalisertSykmelding(oppgave)
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToUtenlandskOppgave(#oppgaveId, '/oppgave')")
-    @DgsQuery(field = DgsConstants.QUERY.Oppgave)
-    fun getOppgave(
-        @InputArgument oppgaveId: String,
-        dfe: DataFetchingEnvironment,
-    ): DigitaliseringsoppgaveResult {
+    suspend fun getOppgave(oppgaveId: String): DigitaliseringsoppgaveResult {
         try {
+            requireAccess(security.hasAccessToUtenlandskOppgave(oppgaveId, "/oppgave"))
             val oppgave = utenlandskOppgaveService.getDigitaiseringsoppgave(oppgaveId)
 
             if (oppgave.oppgaveDbModel.tilbakeTilGosys) {
@@ -82,18 +72,8 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
 
             log.info("Oppgave med $oppgaveId er ikke ferdigstilt, returnerer oppgave")
             return mapToDigitaliseringsoppgave(oppgave)
-        } catch (error: DgsEntityNotFoundException) {
-            log.info(
-                "Oppgave med $oppgaveId kastet DgsEntityNotFoundException, returnerer status FINNES_IKKE",
-                error,
-            )
-            return DigitaliseringsoppgaveStatus(
-                oppgaveId = oppgaveId,
-                status = DigitaliseringsoppgaveStatusEnum.FINNES_IKKE,
-            )
-        } catch (error: RuntimeException) {
-            log.error("Oppgave med $oppgaveId kastet et ukjent feil! \uD83D\uDE2E", error)
-
+        } catch (error: NoOppgaveException) {
+            log.info("Fant ikke oppgave med id $oppgaveId", error)
             return DigitaliseringsoppgaveStatus(
                 oppgaveId = oppgaveId,
                 status = DigitaliseringsoppgaveStatusEnum.FINNES_IKKE,
@@ -101,16 +81,13 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
         }
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToUtenlandskSykmelding(#sykmeldingId)")
-    @DgsMutation(field = DgsConstants.MUTATION.OppdaterDigitalisertSykmelding)
-    fun oppdaterSykmelding(
-        @InputArgument sykmeldingId: String,
-        @InputArgument enhetId: String,
-        @InputArgument values: SykmeldingUnderArbeidValues,
-        dfe: DataFetchingEnvironment,
+    suspend fun oppdaterSykmelding(
+        sykmeldingId: String,
+        values: SykmeldingUnderArbeidValues,
     ): OppdatertSykmeldingStatus {
+        requireAccess(security.hasAccessToUtenlandskSykmelding(sykmeldingId))
         log.info("update sykmelding $sykmeldingId")
-        val navEmail: String = dfe.graphQlContext.get<String>("username")!!
+        val navEmail = currentUser().username
         val ferdistilltRegisterOppgaveValues = validateRegisterOppgaveValues(values)
         return utenlandskOppgaveService.oppdaterDigitalisertSykmelding(
             sykmeldingId = sykmeldingId,
@@ -119,16 +96,14 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
         )
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToUtenlandskOppgave(#oppgaveId, '/lagre')")
-    @DgsMutation(field = DgsConstants.MUTATION.Lagre)
-    fun lagreOppgave(
-        @InputArgument oppgaveId: String,
-        @InputArgument enhetId: String,
-        @InputArgument values: SykmeldingUnderArbeidValues,
-        @InputArgument status: SykmeldingUnderArbeidStatus,
-        dfe: DataFetchingEnvironment,
+    suspend fun lagreOppgave(
+        oppgaveId: String,
+        enhetId: String,
+        values: SykmeldingUnderArbeidValues,
+        status: SykmeldingUnderArbeidStatus,
     ): DigitaliseringsoppgaveResult {
-        val navEmail: String = dfe.graphQlContext.get<String>("username")!!
+        requireAccess(security.hasAccessToUtenlandskOppgave(oppgaveId, "/lagre"))
+        val navEmail = currentUser().username
         when (status) {
             SykmeldingUnderArbeidStatus.FERDIGSTILT -> {
                 val ferdistilltRegisterOppgaveValues = validateRegisterOppgaveValues(values)
@@ -164,22 +139,17 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
         }
     }
 
-    @PreAuthorize(
-        "@oppgaveSecurityService.hasAccessToUtenlandskOppgave(#oppgaveId, '/oppgaveTilbakeTilGosys')"
-    )
-    @DgsMutation(field = DgsConstants.MUTATION.OppgaveTilbakeTilGosys)
-    fun oppgaveTilbakeTilGosys(
-        @InputArgument oppgaveId: String,
-        @InputArgument navEnhet: String,
-        dfe: DataFetchingEnvironment,
+    suspend fun oppgaveTilbakeTilGosys(
+        oppgaveId: String,
+        navEnhet: String,
     ): DigitaliseringsoppgaveStatus {
-        val navEpost: String = dfe.graphQlContext.get<String>("username")!!
-        val navIdent: String = dfe.graphQlContext.get<String>("nav_ident")!!
+        requireAccess(security.hasAccessToUtenlandskOppgave(oppgaveId, "/oppgaveTilbakeTilGosys"))
+        val user = currentUser()
         utenlandskOppgaveService.ferdigstillOppgaveSendTilGosys(
             oppgaveId = oppgaveId,
             navEnhet = navEnhet,
-            navIdent = navIdent,
-            navEpost = navEpost,
+            navIdent = user.navIdent,
+            navEpost = user.username,
         )
 
         return DigitaliseringsoppgaveStatus(
@@ -188,22 +158,19 @@ class UtenlandskOppgaveDataFetcher(val utenlandskOppgaveService: UtenlandskOppga
         )
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToUtenlandskOppgave(#oppgaveId, '/avist')")
-    @DgsMutation(field = DgsConstants.MUTATION.Avvis)
-    fun avvis(
-        @InputArgument oppgaveId: String,
-        @InputArgument avvisningsgrunn: Avvisingsgrunn,
-        @InputArgument enhetId: String,
-        @InputArgument avvisningsgrunnAnnet: String?,
-        dfe: DataFetchingEnvironment,
+    suspend fun avvis(
+        oppgaveId: String,
+        avvisningsgrunn: Avvisingsgrunn,
+        enhetId: String,
+        avvisningsgrunnAnnet: String?,
     ): DigitaliseringsoppgaveStatus {
-        val navEpost: String = dfe.graphQlContext.get<String>("username")!!
-        val navIdent: String = dfe.graphQlContext.get<String>("nav_ident")!!
+        requireAccess(security.hasAccessToUtenlandskOppgave(oppgaveId, "/avist"))
+        val user = currentUser()
 
         utenlandskOppgaveService.avvisOppgave(
             oppgaveId = oppgaveId,
-            navIdent = navIdent,
-            navEpost = navEpost,
+            navIdent = user.navIdent,
+            navEpost = user.username,
             enhetId = enhetId,
             avvisningsgrunn = avvisningsgrunn,
             avvisningsgrunnAnnet = avvisningsgrunnAnnet,

@@ -4,13 +4,11 @@ import java.time.LocalDate
 import no.nav.sykdig.pdl.client.PdlClient
 import no.nav.sykdig.pdl.client.graphql.PdlResponse
 import no.nav.sykdig.shared.applog
-import org.springframework.stereotype.Component
 
-@Component
 class PersonService(private val pdlClient: PdlClient) {
     val log = applog()
 
-    fun getPerson(id: String, callId: String): Person {
+    suspend fun getPerson(id: String, callId: String): Person {
         val pdlResponse = pdlClient.getPerson(id, callId)
         log.info("Hentet person for callId: $callId")
         return mapPdlResponseTilPerson(id, pdlResponse)

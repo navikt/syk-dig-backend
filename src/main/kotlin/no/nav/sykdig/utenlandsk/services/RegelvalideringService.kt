@@ -8,9 +8,7 @@ import no.nav.sykdig.generated.types.DiagnoseInput
 import no.nav.sykdig.generated.types.PeriodeInput
 import no.nav.sykdig.pdl.Person
 import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
-import org.springframework.stereotype.Service
 
-@Service
 class RegelvalideringService {
     fun validerUtenlandskSykmelding(
         sykmeldt: Person,

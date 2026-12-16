@@ -17,9 +17,7 @@ import no.nav.sykdig.shared.utils.createTitleRina
 import no.nav.sykdig.utenlandsk.mapping.mapToReceivedSykmelding
 import no.nav.sykdig.utenlandsk.models.FerdistilltRegisterOppgaveValues
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
-import org.springframework.stereotype.Component
 
-@Component
 class FerdigstillingService(
     private val safJournalpostGraphQlClient: SafJournalpostGraphQlClient,
     private val dokarkivClient: DokarkivClient,
@@ -30,7 +28,7 @@ class FerdigstillingService(
     val log = applog()
     val securelog = securelog()
 
-    fun ferdigstillUtenlandskOppgave(
+    suspend fun ferdigstillUtenlandskOppgave(
         enhet: String,
         oppgave: OppgaveDbModel,
         sykmeldt: Person,
@@ -91,7 +89,7 @@ class FerdigstillingService(
         }
     }
 
-    private fun updateUtenlandskDocumentTitle(
+    private suspend fun updateUtenlandskDocumentTitle(
         oppgave: OppgaveDbModel,
         receivedSykmelding: ReceivedSykmelding,
         isAvvist: Boolean = false,
@@ -135,7 +133,7 @@ class FerdigstillingService(
         }
     }
 
-    fun ferdigstillUtenlandskAvvistJournalpost(
+    suspend fun ferdigstillUtenlandskAvvistJournalpost(
         enhet: String,
         oppgave: OppgaveDbModel,
         sykmeldt: Person,
@@ -170,7 +168,7 @@ class FerdigstillingService(
         }
     }
 
-    fun sendUpdatedSykmelding(
+    suspend fun sendUpdatedSykmelding(
         oppgave: OppgaveDbModel,
         sykmeldt: Person,
         values: FerdistilltRegisterOppgaveValues,

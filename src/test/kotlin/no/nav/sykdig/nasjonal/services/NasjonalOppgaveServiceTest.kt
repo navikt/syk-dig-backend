@@ -5,137 +5,112 @@ import java.time.OffsetDateTime
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.IntegrationTest
-import no.nav.sykdig.dokarkiv.DocumentService
 import no.nav.sykdig.dokarkiv.DokarkivClient
 import no.nav.sykdig.generated.types.LagreNasjonalOppgaveStatus
 import no.nav.sykdig.generated.types.LagreNasjonalOppgaveStatusEnum
 import no.nav.sykdig.gosys.OppgaveClient
 import no.nav.sykdig.gosys.models.NasjonalOppgaveResponse
 import no.nav.sykdig.nasjonal.helsenett.SykmelderService
-import no.nav.sykdig.nasjonal.mapping.NasjonalSykmeldingMapper
 import no.nav.sykdig.nasjonal.models.Sykmelder
-import no.nav.sykdig.nasjonal.models.Veileder
 import no.nav.sykdig.nasjonal.util.testDataPapirManuellOppgave
-import no.nav.sykdig.pdl.Navn
-import no.nav.sykdig.pdl.Person
-import no.nav.sykdig.pdl.PersonService
 import no.nav.sykdig.saf.SafJournalpostGraphQlClient
+import no.nav.sykdig.saf.SafJournalpostService
 import no.nav.sykdig.saf.graphql.*
 import no.nav.sykdig.shared.LoggingMeta
+import no.nav.sykdig.shared.config.RequestUser
 import no.nav.sykdig.shared.utils.getLoggingMeta
 import no.nav.sykdig.utenlandsk.models.OppgaveDbModel
+import no.nav.sykdig.utenlandsk.services.JournalpostService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
-import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.mockito.kotlin.any
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.http.HttpMethod
-import org.springframework.http.MediaType
-import org.springframework.security.core.context.ReactiveSecurityContextHolder
-import org.springframework.security.core.context.SecurityContextHolder
-import org.springframework.security.oauth2.jwt.Jwt
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
-import org.springframework.test.context.bean.override.mockito.MockitoBean
-import org.springframework.test.context.junit.jupiter.SpringExtension
-import org.springframework.test.web.client.MockRestServiceServer
-import org.springframework.test.web.client.match.MockRestRequestMatchers.method
-import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
-import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
-import org.springframework.web.client.support.RestGatewaySupport
-import reactor.core.publisher.Mono
+import org.mockito.kotlin.mock
 
-@ExtendWith(SpringExtension::class)
 class NasjonalOppgaveServiceTest : IntegrationTest() {
-    @Autowired lateinit var nasjonalOppgaveService: NasjonalOppgaveService
-    @Autowired lateinit var nasjonalDbService: NasjonalDbService
-
-    @MockitoBean lateinit var personService: PersonService
-
-    @MockitoBean lateinit var safJournalpostGraphQlClient: SafJournalpostGraphQlClient
-
-    @MockitoBean lateinit var dokarkivClient: DokarkivClient
-
-    @MockitoBean lateinit var sykmelderService: SykmelderService
-
-    @MockitoBean lateinit var oppgaveClient: OppgaveClient
-
-    @MockitoBean lateinit var documentService: DocumentService
-
-    @MockitoBean lateinit var nasjonalSykmeldingMapper: NasjonalSykmeldingMapper
-
-    @BeforeEach
-    fun setUp() = runBlocking {
-        mockJwtAuthentication()
-        val mockServer = MockRestServiceServer.createServer(RestGatewaySupport())
-
-        mockServer
-            .expect(requestTo("http://localhost:8081/azureator/token"))
-            .andExpect(method(HttpMethod.POST))
-            .andRespond(
-                withSuccess("{\"access_token\": \"dummy-token\"}", MediaType.APPLICATION_JSON)
-            )
-
-        nasjonalOppgaveRepository.deleteAll()
-    }
+    private val user = RequestUser("navEmail", "navIdent", emptySet(), "test-token")
+    private val safJournalpostGraphQlClient = mock<SafJournalpostGraphQlClient>()
+    private val dokarkivClient = mock<DokarkivClient>()
+    private val sykmelderService = mock<SykmelderService>()
+    private val oppgaveClient = mock<OppgaveClient>()
+    private val journalpostService =
+        JournalpostService(
+            mock(),
+            mock(),
+            mock(),
+            journalpostSykmeldingRepository,
+            mock(),
+            SafJournalpostService(safJournalpostGraphQlClient),
+            dokarkivClient,
+        )
+    private val ferdigstilling =
+        NasjonalFerdigstillingService(
+            journalpostService,
+            mock(),
+            sykmelderService,
+            oppgaveClient,
+            mock(),
+            mock(),
+            nasjonalDbService,
+            mock(),
+        )
+    private val nasjonalOppgaveService =
+        NasjonalOppgaveService(mock(), ferdigstilling, mock(), mock(), nasjonalDbService)
 
     @Test
-    fun `avvis oppgave blir oppdatert og lagra i DB`() = runBlocking {
-        val oppgaveId = "123"
-        val avvisningsgrunn = "MANGLENDE_DIAGNOSE"
-        val originalOppgave = nasjonalDbService.saveOppgave(testDataPapirManuellOppgave(123))
+    fun `avvis oppgave blir oppdatert og lagra i DB`() =
+        runBlocking(user) {
+            val oppgaveId = "123"
+            val avvisningsgrunn = "MANGLENDE_DIAGNOSE"
+            val originalOppgave = nasjonalDbService.saveOppgave(testDataPapirManuellOppgave(123))
 
-        Mockito.`when`(nasjonalSykmeldingMapper.getNavEmail()).thenReturn("navEmail")
-        Mockito.`when`(nasjonalSykmeldingMapper.getNavIdent()).thenReturn(Veileder("navIdent"))
-
-        Mockito.`when`(personService.getPerson(anyString(), anyString()))
-            .thenReturn(testDataPerson())
-
-        Mockito.`when`(
-                dokarkivClient.oppdaterOgFerdigstillNasjonalJournalpost(
-                    journalpostId = any(),
-                    dokumentInfoId = any(),
-                    pasientFnr = any(),
-                    sykmeldingId = any(),
-                    sykmelder = any(),
-                    navEnhet = any(),
-                    avvist = any(),
-                    perioder = any(),
+            Mockito.`when`(
+                    dokarkivClient.oppdaterOgFerdigstillNasjonalJournalpost(
+                        journalpostId = any(),
+                        dokumentInfoId = any(),
+                        pasientFnr = any(),
+                        sykmeldingId = any(),
+                        sykmelder = any(),
+                        navEnhet = any(),
+                        avvist = any(),
+                        perioder = any(),
+                    )
                 )
-            )
-            .thenReturn(null)
+                .thenReturn(null)
 
-        Mockito.doNothing().`when`(oppgaveClient).ferdigstillOppgave(any(), any(), any())
-        Mockito.doNothing().`when`(documentService).updateDocumentTitle(any(), any(), any())
-        val loggingMeta = getLoggingMeta("sykmeldingId", testDataOppgaveDbModel("oppgaveId"))
-        assertEquals(testDataLoggingMeta(), loggingMeta)
-        Mockito.`when`(sykmelderService.getSykmelderForAvvistOppgave(any(), any(), any()))
-            .thenReturn(testDataSykmelder())
-        Mockito.`when`(safJournalpostGraphQlClient.getJournalpostNasjonal(any()))
-            .thenReturn(SafQueryJournalpostNasjonal(SafJournalpostNasjonal(Journalstatus.MOTTATT)))
-        Mockito.`when`(oppgaveClient.getNasjonalOppgave(any(), any()))
-            .thenReturn(
-                NasjonalOppgaveResponse(
-                    prioritet = "",
-                    aktivDato = LocalDate.now(),
-                    oppgavetype = "",
-                    endretAvEnhetsnr = "2990",
+            val loggingMeta = getLoggingMeta("sykmeldingId", testDataOppgaveDbModel("oppgaveId"))
+            assertEquals(testDataLoggingMeta(), loggingMeta)
+            Mockito.`when`(sykmelderService.getSykmelderForAvvistOppgave(any(), any(), any()))
+                .thenReturn(testDataSykmelder())
+            Mockito.`when`(safJournalpostGraphQlClient.getJournalpostNasjonal(any()))
+                .thenReturn(
+                    SafQueryJournalpostNasjonal(SafJournalpostNasjonal(Journalstatus.MOTTATT))
                 )
-            )
+            Mockito.`when`(oppgaveClient.getNasjonalOppgave(any(), any()))
+                .thenReturn(
+                    NasjonalOppgaveResponse(
+                        prioritet = "",
+                        aktivDato = LocalDate.now(),
+                        oppgavetype = "",
+                        endretAvEnhetsnr = "2990",
+                    )
+                )
 
-        assertTrue(originalOppgave.avvisningsgrunn == null)
-        val avvistOppgave = nasjonalOppgaveService.avvisOppgave(oppgaveId, avvisningsgrunn, "enhet")
-        assertEquals(
-            avvistOppgave,
-            LagreNasjonalOppgaveStatus(
-                oppgaveId = oppgaveId,
-                status = LagreNasjonalOppgaveStatusEnum.AVVIST,
-            ),
-        )
-    }
+            assertTrue(originalOppgave.avvisningsgrunn == null)
+            val avvistOppgave =
+                nasjonalOppgaveService.avvisOppgave(oppgaveId, avvisningsgrunn, "enhet")
+            val saved = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
+            assertEquals(user.navIdent, saved?.ferdigstiltAv)
+            assertEquals(avvisningsgrunn, saved?.avvisningsgrunn)
+            assertEquals(
+                avvistOppgave,
+                LagreNasjonalOppgaveStatus(
+                    oppgaveId = oppgaveId,
+                    status = LagreNasjonalOppgaveStatusEnum.AVVIST,
+                ),
+            )
+        }
 
     private fun testDataOppgaveDbModel(oppgaveId: String): OppgaveDbModel {
         return OppgaveDbModel(
@@ -157,17 +132,6 @@ class NasjonalOppgaveServiceTest : IntegrationTest() {
         )
     }
 
-    fun testDataPerson(): Person {
-        return Person(
-            fnr = "fnr",
-            Navn(fornavn = "fornavn", etternavn = "etternavn", mellomnavn = "mellomnavn"),
-            aktorId = "aktorId",
-            bostedsadresse = null,
-            oppholdsadresse = null,
-            fodselsdato = null,
-        )
-    }
-
     fun testDataSykmelder(): Sykmelder {
         return Sykmelder(
             hprNummer = "123",
@@ -178,21 +142,6 @@ class NasjonalOppgaveServiceTest : IntegrationTest() {
             etternavn = "etternavn",
             godkjenninger = emptyList(),
         )
-    }
-
-    fun mockJwtAuthentication() {
-        val jwt =
-            Jwt.withTokenValue("dummy-token")
-                .header("alg", "none")
-                .claim("sub", "test-user")
-                .claim("NAVident", "test-ident")
-                .claim("scope", "test-scope")
-                .build()
-        val authentication = JwtAuthenticationToken(jwt)
-        val securityContext = SecurityContextHolder.createEmptyContext()
-        securityContext.authentication = authentication
-        SecurityContextHolder.setContext(securityContext)
-        ReactiveSecurityContextHolder.withSecurityContext(Mono.just(securityContext))
     }
 
     fun testDataLoggingMeta(): LoggingMeta {

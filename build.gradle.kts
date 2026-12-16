@@ -2,10 +2,8 @@ import com.netflix.graphql.dgs.codegen.gradle.GenerateJavaTask
 import com.diffplug.gradle.spotless.SpotlessExtension
 
 plugins {
-    id("org.springframework.boot") version "4.2.0"
-    id("io.spring.dependency-management") version "1.1.7"
+    application
     kotlin("jvm") version "2.4.21"
-    kotlin("plugin.spring") version "2.4.21"
     id("com.netflix.dgs.codegen") version "8.6.0"
     id("com.gradleup.shadow") version "9.6.1"
     id("com.diffplug.spotless") version "8.12.0"
@@ -14,6 +12,11 @@ plugins {
 group = "no.nav.sykdig"
 version = "1.0.0"
 java.sourceCompatibility = JavaVersion.VERSION_25
+kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
+
+application {
+    mainClass.set("no.nav.sykdig.SykDigBackendApplicationKt")
+}
 
 repositories {
     mavenCentral()
@@ -22,67 +25,52 @@ repositories {
     }
 }
 
+val ktorVersion = "3.6.2"
 val postgresVersion = "42.7.15"
+val flywayVersion = "12.11.0"
 val tsmDiagnoserVersion = "2026.1.13"
-val tokenSupportVersion = "6.0.11"
 val testContainersVersion = "2.0.5"
 val logstashLogbackEncoderVersion = "9.0"
-val javaJwtVersion = "4.6.2"
-val springBootResourceVersion = "4.2.0"
 val graphqlVersion = "26.1"
 val kafkaClientsVersion = "4.4.0"
 val syfoXmlCodegen = "2.0.1"
-val springSecurityWebVersion = "7.2.0"
-val okhttp3version = "5.5.1"
 val jaxbApiVersion = "2.3.1"
 val jaxbVersion = "2.4.0-b180830.0438"
 val javaxActivationVersion = "1.1.1"
 val javaTimeAdapterVersion = "1.1.3"
-val graphqlDgsPlatformDependenciesVersion = "12.1.1"
-val federationGraphqlJavaSupportVersion = "7.1.1"
-val commonsLang3Version = "3.22.0"
-val httpClient5version = "5.6.5"
 val opentelemetryVersion = "2.34.0"
-val prometheusVersion = "0.16.0"
 val mockkVersion = "1.14.12"
 val kluentVersion = "1.73"
-val coroutinesVersion = "1.11.0"
-val coroutineReactorVersion = "1.11.0"
-val hibernateVersion = "7.4.17.Final"
 val mockitoKotlinVersion = "6.4.0"
 
-// Included due vulnerabilities in this transitive dependency
-val tomcatEmbedCoreVersion = "11.0.26"
-extra["tomcat.version"] = tomcatEmbedCoreVersion
-
 dependencies {
-    constraints {
-        implementation("com.apollographql.federation:federation-graphql-java-support:$federationGraphqlJavaSupportVersion") {
-            because("GraphQL Java 26 requires Federation JVM 7 or newer")
-        }
-    }
-    implementation(platform("com.netflix.graphql.dgs:graphql-dgs-platform-dependencies:$graphqlDgsPlatformDependenciesVersion"))
-    implementation("com.netflix.graphql.dgs:graphql-dgs-spring-graphql-starter")
-    implementation("com.netflix.graphql.dgs:graphql-dgs-extended-scalars")
-    implementation("com.graphql-java:graphql-java")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:$coroutinesVersion")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor:$coroutineReactorVersion")
-    implementation("tools.jackson.module:jackson-module-jaxb-annotations")
-    implementation("tools.jackson.module:jackson-module-kotlin")
-    implementation("tools.jackson.dataformat:jackson-dataformat-xml")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8")
-    implementation("io.micrometer:micrometer-registry-prometheus")
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation(platform("io.ktor:ktor-bom:$ktorVersion"))
+    implementation("io.ktor:ktor-server-core")
+    implementation("io.ktor:ktor-server-netty")
+    implementation("io.ktor:ktor-server-auth-jwt")
+    implementation("io.ktor:ktor-server-content-negotiation")
+    implementation("io.ktor:ktor-server-default-headers")
+    implementation("io.ktor:ktor-serialization-jackson3")
+    implementation("io.ktor:ktor-server-status-pages")
+    implementation("io.ktor:ktor-server-metrics-micrometer")
+    implementation("io.ktor:ktor-client-core")
+    implementation("io.ktor:ktor-client-apache5")
+    implementation("io.ktor:ktor-client-content-negotiation")
+    implementation("com.github.ben-manes.caffeine:caffeine:3.2.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("com.graphql-java:graphql-java:$graphqlVersion")
+    implementation("com.graphql-java:graphql-java-extended-scalars:24.1")
+    implementation("com.netflix.graphql.dgs:graphql-error-types:12.1.1")
+    implementation("tools.jackson.module:jackson-module-kotlin:3.2.2")
+    implementation(kotlin("reflect"))
+    implementation("io.micrometer:micrometer-registry-prometheus:1.18.0")
     implementation("org.apache.kafka:kafka-clients:$kafkaClientsVersion")
-    implementation("org.springframework.boot:spring-boot-starter-web")
-    implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
-    implementation("org.springframework.boot:spring-boot-starter-logging")
+    implementation("ch.qos.logback:logback-classic:1.6.6")
     implementation("net.logstash.logback:logstash-logback-encoder:$logstashLogbackEncoderVersion")
     implementation("org.postgresql:postgresql:$postgresVersion")
-    implementation("org.springframework.boot:spring-boot-starter-flyway")
-    implementation("org.flywaydb:flyway-database-postgresql")
+    implementation("com.zaxxer:HikariCP:7.1.0")
+    implementation("org.flywaydb:flyway-core:$flywayVersion")
+    implementation("org.flywaydb:flyway-database-postgresql:$flywayVersion")
     implementation("no.nav.helse.xml:xmlfellesformat:$syfoXmlCodegen")
     implementation("no.nav.helse.xml:sm2013:$syfoXmlCodegen")
     implementation("no.nav.helse.xml:kith-hodemelding:$syfoXmlCodegen")
@@ -91,28 +79,10 @@ dependencies {
     implementation("org.glassfish.jaxb:jaxb-runtime:$jaxbVersion")
     implementation("javax.activation:activation:$javaxActivationVersion")
     implementation("com.migesok:jaxb-java-time-adapters:$javaTimeAdapterVersion")
-    implementation("org.hibernate.validator:hibernate-validator")
-    implementation("com.auth0:java-jwt:$javaJwtVersion")
-    implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.security:spring-security-web:$springSecurityWebVersion")
-    implementation("no.nav.security:token-client-spring:$tokenSupportVersion")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server:$springBootResourceVersion")
-    implementation("com.squareup.okhttp3:okhttp:$okhttp3version")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-client")
-    implementation("no.nav.security:token-support:$tokenSupportVersion")
-    implementation("no.nav.security:token-validation-core:$tokenSupportVersion")
-    implementation("no.nav.security:token-validation-spring:$tokenSupportVersion")
-    implementation("org.apache.commons:commons-lang3:$commonsLang3Version")
-    implementation("org.apache.httpcomponents.client5:httpclient5:$httpClient5version")
-    implementation("org.springframework.boot:spring-boot-starter-webflux")
     implementation("io.opentelemetry.instrumentation:opentelemetry-instrumentation-annotations:$opentelemetryVersion")
-    implementation("io.prometheus:simpleclient_hotspot:$prometheusVersion")
-    implementation("io.prometheus:simpleclient_common:$prometheusVersion")
-    implementation("org.springframework.boot:spring-boot-restclient")
-    implementation("org.hibernate.orm:hibernate-core:$hibernateVersion")
-    implementation("com.jayway.jsonpath:json-path:3.0.0")
-    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
-    testImplementation("com.netflix.graphql.dgs:graphql-dgs-spring-graphql-test")
+
+    testImplementation("io.ktor:ktor-server-test-host")
+    testImplementation("io.ktor:ktor-client-mock")
     testImplementation("org.testcontainers:testcontainers:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-postgresql:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-kafka:$testContainersVersion")
@@ -120,8 +90,10 @@ dependencies {
     testImplementation("org.amshove.kluent:kluent:$kluentVersion")
     testImplementation("org.mockito.kotlin:mockito-kotlin:$mockitoKotlinVersion")
 
-    testImplementation("org.springframework.boot:spring-boot-micrometer-metrics-test")
-    testImplementation(kotlin("test"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation(kotlin("test-junit5"))
 }
 
 tasks {
@@ -129,16 +101,8 @@ tasks {
     shadowJar {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
         mergeServiceFiles {}
-        archiveBaseName.set("app")
-        archiveClassifier.set("")
+        archiveFileName.set("app.jar")
         isZip64 = true
-        manifest {
-            attributes(
-                mapOf(
-                    "Main-Class" to "no.nav.sykdig.SykDigBackendApplication.kt",
-                ),
-            )
-        }
     }
 
     test {
@@ -152,11 +116,7 @@ tasks {
 
     withType<GenerateJavaTask> {
         packageName = "no.nav.sykdig.generated"
-        generateClient = true
-    }
-
-    jar {
-        enabled = false
+        generateClient = false
     }
 
     configure<SpotlessExtension> {

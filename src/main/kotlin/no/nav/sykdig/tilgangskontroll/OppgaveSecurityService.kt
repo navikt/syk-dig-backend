@@ -4,34 +4,32 @@ import no.nav.sykdig.generated.types.Journalpost
 import no.nav.sykdig.generated.types.JournalpostResult
 import no.nav.sykdig.generated.types.JournalpostStatus
 import no.nav.sykdig.nasjonal.db.models.NasjonalManuellOppgaveDAO
-import no.nav.sykdig.nasjonal.mapping.NasjonalSykmeldingMapper
 import no.nav.sykdig.nasjonal.services.NasjonalDbService
 import no.nav.sykdig.pdl.PersonService
 import no.nav.sykdig.saf.SafJournalpostGraphQlClient
 import no.nav.sykdig.saf.graphql.Type
 import no.nav.sykdig.shared.auditLogger.AuditLogger
 import no.nav.sykdig.shared.auditlog
+import no.nav.sykdig.shared.config.currentUser
+import no.nav.sykdig.shared.exceptions.IkkeTilgangException
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.shared.securelog
 import no.nav.sykdig.utenlandsk.services.SykDigOppgaveService
 import no.nav.sykdig.utenlandsk.services.UtenlandskOppgaveService
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.security.core.context.SecurityContextHolder
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
-import org.springframework.stereotype.Service
 
-@Service
+fun requireAccess(granted: Boolean) {
+    if (!granted) throw IkkeTilgangException("Innlogget bruker har ikke tilgang")
+}
+
 class OppgaveSecurityService(
     private val tilgangskontrollOboClient: TilgangskontrollOboClient,
     private val sykDigOppgaveService: SykDigOppgaveService,
     private val safGraphQlClient: SafJournalpostGraphQlClient,
     private val personService: PersonService,
-    private val nasjonalSykmeldingMapper: NasjonalSykmeldingMapper,
     private val nasjonalDbService: NasjonalDbService,
-    @param:Value($$"${SYKMELDING_KORIGERING_GROUP_ID}")
     private val sykmeldingKorrigeringGroupId: String,
-    @param:Value($$"${SYKMELDING_NASJONAL_GROUP_ID}") private val sykmeldingNasjonalGroupId: String,
-    @param:Value($$"${SYKMELDING_UTLAND_GROUP_ID}") private val sykmeldingUtlandGroupId: String,
+    private val sykmeldingNasjonalGroupId: String,
+    private val sykmeldingUtlandGroupId: String,
     private val utenlandskOppgaveService: UtenlandskOppgaveService,
 ) {
     companion object {
@@ -39,22 +37,22 @@ class OppgaveSecurityService(
         private val auditlog = auditlog()
     }
 
-    fun hasAccessToOppgave(oppgaveId: String): Boolean {
+    suspend fun hasAccessToOppgave(oppgaveId: String): Boolean {
         securelog.info("sjekker om bruker har tilgang via tilgangsmaskin på oppgave $oppgaveId")
         val oppgave = sykDigOppgaveService.getOppgave(oppgaveId)
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val tilgang = hasAccess(fnr = oppgave.fnr, navEmail = navEmail)
         return tilgang
     }
 
-    fun hasAccessToNasjonalOppgave(oppgaveId: String, requestPath: String): Boolean {
+    suspend fun hasAccessToNasjonalOppgave(oppgaveId: String, requestPath: String): Boolean {
         val oppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
         return validateAccess(oppgave, requestPath)
     }
 
-    fun hasAccessToUtenlandskOppgave(oppgaveId: String, requestPath: String): Boolean {
+    suspend fun hasAccessToUtenlandskOppgave(oppgaveId: String, requestPath: String): Boolean {
         val oppgave = utenlandskOppgaveService.getDigitaiseringsoppgave((oppgaveId))
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val tilgang =
             (hasAccess(fnr = oppgave.oppgaveDbModel.fnr, navEmail = navEmail) &&
                 hasSykmeldingUtenlandskGroupIdAccess(
@@ -65,18 +63,17 @@ class OppgaveSecurityService(
         return tilgang
     }
 
-    fun hasAccessToNasjonalSykmelding(sykmeldingId: String, requestPath: String): Boolean {
+    suspend fun hasAccessToNasjonalSykmelding(sykmeldingId: String, requestPath: String): Boolean {
         val oppgave = nasjonalDbService.getOppgaveBySykmeldingId(sykmeldingId)
-
-        val tilgang =
-            validateAccess(oppgave, requestPath) &&
-                (hasSykmeldingNasjonalGroupIdAccess(oppgave?.id.toString(), requestPath))
-
-        return tilgang
+        return sykmeldingNasjonalGroupId in currentUser().groups &&
+            validateAccess(oppgave, requestPath)
     }
 
-    private fun validateAccess(oppgave: NasjonalManuellOppgaveDAO?, requestPath: String): Boolean {
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+    private suspend fun validateAccess(
+        oppgave: NasjonalManuellOppgaveDAO?,
+        requestPath: String,
+    ): Boolean {
+        val navEmail = currentUser().username
         val fnr = oppgave?.fnr
         if (oppgave != null && fnr != null) {
             val tilgang = hasAccess(fnr = fnr, navEmail = navEmail, requestPath = requestPath)
@@ -102,12 +99,17 @@ class OppgaveSecurityService(
         return false
     }
 
-    fun hasSykmeldingKorrigeringGroupIdAccess(oppgaveId: String, requestPath: String): Boolean {
+    suspend fun hasSykmeldingKorrigeringGroupIdAccess(
+        oppgaveId: String,
+        requestPath: String,
+    ): Boolean {
         val oppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val fnr = oppgave?.fnr
         if (oppgave != null && fnr != null) {
-            val tilgang = hasSykmeldingKorrigeringGroupIdAccess(fnr, navEmail, requestPath)
+            val tilgang =
+                sykmeldingKorrigeringGroupId in currentUser().groups &&
+                    hasAccess(fnr, navEmail, requestPath)
             securelog.info(
                 "Innlogget bruker: $navEmail har${if (!tilgang) " ikke" else ""} tilgang korrigering tilgang til oppgave med id $oppgaveId"
             )
@@ -128,13 +130,18 @@ class OppgaveSecurityService(
         return false
     }
 
-    fun hasSykmeldingNasjonalGroupIdAccess(oppgaveId: String, requestPath: String): Boolean {
+    suspend fun hasSykmeldingNasjonalGroupIdAccess(
+        oppgaveId: String,
+        requestPath: String,
+    ): Boolean {
         val oppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val fnr = oppgave?.fnr
 
         if (oppgave != null && fnr != null) {
-            val tilgang = hasSykmeldingNasjonalGroupIdAccess(fnr, navEmail, requestPath)
+            val tilgang =
+                sykmeldingNasjonalGroupId in currentUser().groups &&
+                    hasAccess(fnr, navEmail, requestPath)
             securelog.info(
                 "Innlogget bruker: $navEmail har${if (!tilgang) " ikke" else ""} tilgang til nasjonal sykmelding med oppgave id $oppgaveId"
             )
@@ -155,13 +162,16 @@ class OppgaveSecurityService(
         return false
     }
 
-    fun hasSykmeldingUtenlandskGroupIdAccess(oppgaveId: String, requestPath: String): Boolean {
+    suspend fun hasSykmeldingUtenlandskGroupIdAccess(
+        oppgaveId: String,
+        requestPath: String,
+    ): Boolean {
         securelog.info("oppgaveId er: $oppgaveId")
         val oppgave = utenlandskOppgaveService.getDigitaiseringsoppgave(oppgaveId)
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val fnr = oppgave.oppgaveDbModel.fnr
 
-        val tilgang = hasSykmeldingUtlandGroupIdAccess()
+        val tilgang = sykmeldingUtlandGroupId in currentUser().groups
 
         securelog.info(
             "Innlogget bruker: $navEmail har${if (!tilgang) " ikke" else ""} tilgang til utenlandsk oppgave med id $oppgaveId"
@@ -181,28 +191,25 @@ class OppgaveSecurityService(
         return tilgang
     }
 
-    fun hasAccessToUtenlandskSykmelding(sykmeldingId: String): Boolean {
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
-        val tilgang = hasSykmeldingUtlandGroupIdAccess()
+    suspend fun hasAccessToUtenlandskSykmelding(sykmeldingId: String): Boolean {
+        val navEmail = currentUser().username
+        val tilgang = sykmeldingUtlandGroupId in currentUser().groups
         securelog.info(
             "Innlogget bruker: $navEmail har${if (!tilgang) "  ikke" else ""} tilgang til utenlandsk sykmelding med id $sykmeldingId"
         )
         return tilgang
     }
 
-    fun hasAccessToJournalpost(journalpostResult: JournalpostResult): Boolean {
+    suspend fun hasAccessToJournalpost(journalpostResult: JournalpostResult): Boolean {
         return when (journalpostResult) {
             is Journalpost ->
-                hasAccess(
-                    fnr = journalpostResult.fnr,
-                    navEmail = nasjonalSykmeldingMapper.getNavEmail(),
-                )
+                hasAccess(fnr = journalpostResult.fnr, navEmail = currentUser().username)
             is JournalpostStatus -> true
             else -> false
         }
     }
 
-    fun hasAccessToJournalpostId(journalpostId: String): Boolean {
+    suspend fun hasAccessToJournalpostId(journalpostId: String): Boolean {
         val journalpost = safGraphQlClient.getJournalpost(journalpostId)
         securelog.info(
             "journalpostid $journalpostId ble hentet: ${jsonMapper.writeValueAsString(journalpost)}"
@@ -221,7 +228,7 @@ class OppgaveSecurityService(
 
         val fnr = personService.getPerson(id, journalpostId).fnr
 
-        val navEmail = nasjonalSykmeldingMapper.getNavEmail()
+        val navEmail = currentUser().username
         val tilgang = hasAccess(fnr = fnr, navEmail = navEmail)
         securelog.info(
             "Innlogget bruker: $navEmail har${if (!tilgang) " ikke" else ""} til journalpost med id $journalpostId"
@@ -229,7 +236,7 @@ class OppgaveSecurityService(
         return tilgang
     }
 
-    private fun hasAccess(
+    private suspend fun hasAccess(
         fnr: String,
         navEmail: String,
         requestPath: String = "/api/graphql",
@@ -254,55 +261,5 @@ class OppgaveSecurityService(
         }
 
         return tilgang
-    }
-
-    private fun hasSykmeldingKorrigeringGroupIdAccess(
-        fnr: String,
-        navEmail: String,
-        requestPath: String,
-    ): Boolean {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as JwtAuthenticationToken
-        val claims = authentication.token.getClaimAsStringList("groups")
-
-        claims?.contains(sykmeldingKorrigeringGroupId)?.let {
-            if (!it) {
-                return false
-            }
-        }
-
-        return hasAccess(fnr = fnr, navEmail = navEmail, requestPath = requestPath)
-    }
-
-    private fun hasSykmeldingNasjonalGroupIdAccess(
-        fnr: String,
-        navEmail: String,
-        requestPath: String,
-    ): Boolean {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as JwtAuthenticationToken
-        val claims = authentication.token.getClaimAsStringList("groups")
-
-        claims?.contains(sykmeldingNasjonalGroupId)?.let {
-            if (!it) {
-                return false
-            }
-        }
-
-        return hasAccess(fnr = fnr, navEmail = navEmail, requestPath = requestPath)
-    }
-
-    private fun hasSykmeldingUtlandGroupIdAccess(): Boolean {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as JwtAuthenticationToken
-        val claims = authentication.token.getClaimAsStringList("groups")
-
-        claims?.contains(sykmeldingUtlandGroupId)?.let {
-            if (!it) {
-                return false
-            }
-        }
-
-        return true
     }
 }

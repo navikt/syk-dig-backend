@@ -1,22 +1,20 @@
 package no.nav.sykdig.dokarkiv.api
 
-import com.netflix.graphql.dgs.DgsComponent
-import com.netflix.graphql.dgs.DgsMutation
-import com.netflix.graphql.dgs.InputArgument
 import no.nav.sykdig.dokarkiv.DocumentService
-import no.nav.sykdig.generated.DgsConstants
 import no.nav.sykdig.generated.types.Document
-import org.springframework.security.access.prepost.PreAuthorize
+import no.nav.sykdig.tilgangskontroll.OppgaveSecurityService
+import no.nav.sykdig.tilgangskontroll.requireAccess
 
-@DgsComponent
-class DocumentMutation(private val documentService: DocumentService) {
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToOppgave(#oppgaveId)")
-    @DgsMutation(field = DgsConstants.MUTATION.Dokument)
-    fun oppdaterDukumentTittel(
-        @InputArgument oppgaveId: String,
-        @InputArgument dokumentInfoId: String,
-        @InputArgument tittel: String,
+class DocumentMutation(
+    private val documentService: DocumentService,
+    private val security: OppgaveSecurityService,
+) {
+    suspend fun oppdaterDokumentTittel(
+        oppgaveId: String,
+        dokumentInfoId: String,
+        tittel: String,
     ): Document {
+        requireAccess(security.hasAccessToOppgave(oppgaveId))
         documentService.updateDocumentTitle(oppgaveId, dokumentInfoId, tittel)
         return Document(dokumentInfoId = dokumentInfoId, tittel = tittel)
     }

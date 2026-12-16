@@ -305,27 +305,22 @@ fun mapToDaoOppgave(
 
     val papirSmRegistering = papirManuellOppgave.papirSmRegistering
 
-    val nasjonalManuellOppgaveDAO =
-        NasjonalManuellOppgaveDAO(
-            sykmeldingId = papirManuellOppgave.sykmeldingId,
-            journalpostId = papirSmRegistering.journalpostId,
-            fnr = papirManuellOppgave.fnr,
-            aktorId = papirSmRegistering.aktorId,
-            dokumentInfoId = papirSmRegistering.dokumentInfoId,
-            datoOpprettet = papirSmRegistering.datoOpprettet,
-            oppgaveId = papirManuellOppgave.oppgaveid,
-            ferdigstilt = ferdigstilt,
-            papirSmRegistrering = papirSmRegistering,
-            utfall = null,
-            ferdigstiltAv = null,
-            datoFerdigstilt = null,
-            avvisningsgrunn = null,
-        )
-
-    if (existingId != null) {
-        nasjonalManuellOppgaveDAO.apply { id = existingId }
-    }
-    return nasjonalManuellOppgaveDAO
+    return NasjonalManuellOppgaveDAO(
+        id = existingId,
+        sykmeldingId = papirManuellOppgave.sykmeldingId,
+        journalpostId = papirSmRegistering.journalpostId,
+        fnr = papirManuellOppgave.fnr,
+        aktorId = papirSmRegistering.aktorId,
+        dokumentInfoId = papirSmRegistering.dokumentInfoId,
+        datoOpprettet = papirSmRegistering.datoOpprettet,
+        oppgaveId = papirManuellOppgave.oppgaveid,
+        ferdigstilt = ferdigstilt,
+        papirSmRegistrering = papirSmRegistering,
+        utfall = null,
+        ferdigstiltAv = null,
+        datoFerdigstilt = null,
+        avvisningsgrunn = null,
+    )
 }
 
 fun mapFromDao(nasjonalManuellOppgaveDAO: NasjonalManuellOppgaveDAO): PapirManuellOppgave {

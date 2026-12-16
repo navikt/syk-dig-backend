@@ -6,13 +6,11 @@ import graphql.execution.DataFetcherExceptionHandler
 import graphql.execution.DataFetcherExceptionHandlerParameters
 import graphql.execution.DataFetcherExceptionHandlerResult
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.exceptions.ClientException
 import no.nav.sykdig.shared.exceptions.IkkeTilgangException
-import org.springframework.security.access.AccessDeniedException
-import org.springframework.stereotype.Component
 
-@Component
 class CustomDataFetchingExceptionHandler : DataFetcherExceptionHandler {
     val logger = applog()
 
@@ -21,29 +19,26 @@ class CustomDataFetchingExceptionHandler : DataFetcherExceptionHandler {
     ): CompletableFuture<DataFetcherExceptionHandlerResult> {
         // When handling the exceptions on for GQL, because we are hiding any internal exceptions
         // from the client, we need to log them
-        return when (handlerParameters.exception) {
+        val exception =
+            handlerParameters.exception.let {
+                if (it is CompletionException) it.cause ?: it else it
+            }
+        return when (exception) {
             is ClientException -> {
-                logger.warn(handlerParameters.exception.message, handlerParameters.exception)
-                val graphqlError =
-                    TypedGraphQLError.newBuilder()
-                        .message(handlerParameters.exception.message!!)
-                        .build()
+                logger.warn(exception.message, exception)
+                val graphqlError = TypedGraphQLError.newBuilder().message(exception.message).build()
                 val result: DataFetcherExceptionHandlerResult =
                     DataFetcherExceptionHandlerResult.newResult().error(graphqlError).build()
 
                 CompletableFuture.completedFuture(result)
             }
-            is AccessDeniedException -> {
-                logger.warn(handlerParameters.exception.message, handlerParameters.exception)
-                handleNoAccess(handlerParameters)
-            }
             is IkkeTilgangException -> {
-                logger.warn(handlerParameters.exception.message, handlerParameters.exception)
+                logger.warn(exception.message, exception)
                 handleNoAccess(handlerParameters)
             }
 
             else -> {
-                logger.error(handlerParameters.exception.message, handlerParameters.exception)
+                logger.error(exception.message, exception)
                 val graphqlError =
                     TypedGraphQLError.newInternalErrorBuilder()
                         .message("En ukjent feil har oppstått. Vennligst prøv igjen senere.")

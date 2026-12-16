@@ -1,46 +1,28 @@
 package no.nav.sykdig.utenlandsk.poststed.client
 
+import io.ktor.client.call.body
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
 import java.time.LocalDate
 import java.util.UUID
-import no.nav.sykdig.shared.applog
+import no.nav.sykdig.shared.config.DownstreamClient
 import no.nav.sykdig.utenlandsk.poststed.PostInformasjon
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
-import org.springframework.http.MediaType
-import org.springframework.resilience.annotation.Retryable
-import org.springframework.stereotype.Component
-import org.springframework.web.client.RestTemplate
 
-@Component
-class KodeverkClient(
-    @Value("\${kodeverk.url}") private val url: String,
-    private val kodeverkRestTemplate: RestTemplate,
-) {
-    val log = applog()
-
-    @Retryable
-    fun hentKodeverk(callId: UUID): List<PostInformasjon> {
-        val headers = HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_FORM_URLENCODED
-        headers["Nav-Call-Id"] = callId.toString()
-        headers["Nav-Consumer-Id"] = "syk-dig-backend"
-
-        try {
-            val response =
-                kodeverkRestTemplate.exchange(
-                    "$url/api/v1/kodeverk/Postnummer/koder/betydninger?ekskluderUgyldige=true&oppslagsdato=${LocalDate.now()}&spraak=nb",
-                    HttpMethod.GET,
-                    HttpEntity<Any>(headers),
-                    GetKodeverkKoderBetydningerResponse::class.java,
-                )
-            return response.body?.toPostInformasjonListe()
-                ?: throw RuntimeException("Ingen respons fra kodeverk")
-        } catch (e: Exception) {
-            log.error("Noe gikk galt ved henting av postinformasjon fra kodeverk: ${e.message}", e)
-            throw RuntimeException("Noe gikk galt ved henting av postinformasjon fra kodeverk")
-        }
+class KodeverkClient(private val client: DownstreamClient) {
+    suspend fun hentKodeverk(callId: UUID): List<PostInformasjon> {
+        val response =
+            client.request(HttpMethod.Get, "/api/v1/kodeverk/Postnummer/koder/betydninger") {
+                contentType(ContentType.Application.FormUrlEncoded)
+                parameter("ekskluderUgyldige", true)
+                parameter("oppslagsdato", LocalDate.now().toString())
+                parameter("spraak", "nb")
+                header("Nav-Call-Id", callId.toString())
+                header("Nav-Consumer-Id", "syk-dig-backend")
+            }
+        return response.body<GetKodeverkKoderBetydningerResponse>().toPostInformasjonListe()
     }
 }
 

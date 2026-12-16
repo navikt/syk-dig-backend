@@ -1,18 +1,28 @@
 package no.nav.sykdig.utenlandsk.kafka
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import no.nav.syfo.oppgave.saf.model.DokumentMedTittel
 import no.nav.sykdig.IntegrationTest
+import no.nav.sykdig.shared.metrics.MetricRegister
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import org.springframework.beans.factory.annotation.Autowired
+import org.mockito.kotlin.mock
 
 class MottaOppgaverFraKafkaTest : IntegrationTest() {
-    @Autowired lateinit var mottaOppgaverFraKafka: MottaOppgaverFraKafka
+    private val mottaOppgaverFraKafka =
+        MottaOppgaverFraKafka(
+            "dev-gcp",
+            oppgaveRepository,
+            MetricRegister(SimpleMeterRegistry()),
+            mock(),
+            mock(),
+        )
 
     @Test
-    fun testReposistory() {
+    fun testReposistory() = runBlocking {
         val sykmeldingId = UUID.randomUUID().toString()
         val digitaliseringsoppgaveScanning =
             DigitaliseringsoppgaveScanning(
@@ -42,7 +52,7 @@ class MottaOppgaverFraKafkaTest : IntegrationTest() {
     }
 
     @Test
-    fun testInsertWithMultipleDocuments() {
+    fun testInsertWithMultipleDocuments() = runBlocking {
         val sykmeldingId = UUID.randomUUID().toString()
         val digitaliseringsoppgaveScanning =
             DigitaliseringsoppgaveScanning(

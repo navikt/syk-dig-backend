@@ -1,10 +1,5 @@
 package no.nav.sykdig.utenlandsk.api
 
-import com.netflix.graphql.dgs.DgsComponent
-import com.netflix.graphql.dgs.DgsMutation
-import com.netflix.graphql.dgs.DgsQuery
-import com.netflix.graphql.dgs.InputArgument
-import no.nav.sykdig.generated.DgsConstants
 import no.nav.sykdig.generated.types.JournalpostResult
 import no.nav.sykdig.generated.types.JournalpostStatus
 import no.nav.sykdig.generated.types.JournalpostStatusEnum
@@ -14,25 +9,27 @@ import no.nav.sykdig.saf.graphql.SafJournalpost
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.shared.securelog
+import no.nav.sykdig.tilgangskontroll.OppgaveSecurityService
+import no.nav.sykdig.tilgangskontroll.requireAccess
 import no.nav.sykdig.utenlandsk.services.JournalpostService
-import no.nav.sykdig.utenlandsk.services.SykmeldingService
-import org.springframework.security.access.prepost.PostAuthorize
-import org.springframework.security.access.prepost.PreAuthorize
 
-@DgsComponent
 class JournalpostDataFetcher(
     private val safGraphQlClient: SafJournalpostGraphQlClient,
-    private val sykmeldingService: SykmeldingService,
     private val journalpostService: JournalpostService,
+    private val security: OppgaveSecurityService,
 ) {
     companion object {
         private val securelog = securelog()
         private val log = applog()
     }
 
-    @PostAuthorize("@oppgaveSecurityService.hasAccessToJournalpost(returnObject)")
-    @DgsQuery(field = DgsConstants.QUERY.Journalpost)
-    fun getJournalpostById(@InputArgument id: String): JournalpostResult {
+    suspend fun getJournalpostById(id: String): JournalpostResult {
+        val result = getJournalpostResult(id)
+        requireAccess(security.hasAccessToJournalpost(result))
+        return result
+    }
+
+    private suspend fun getJournalpostResult(id: String): JournalpostResult {
         val trimedJournalpostId = id.trim()
         val journalpost =
             safGraphQlClient.getJournalpost(trimedJournalpostId).journalpost
@@ -62,14 +59,13 @@ class JournalpostDataFetcher(
         return journalpostService.getJournalpostResult(journalpost, trimedJournalpostId)
     }
 
-    @PreAuthorize("@oppgaveSecurityService.hasAccessToJournalpostId(#journalpostId)")
-    @DgsMutation(field = DgsConstants.MUTATION.SykmeldingFraJournalpost)
-    fun createSykmelding(
-        @InputArgument journalpostId: String,
-        @InputArgument norsk: Boolean,
-        @InputArgument navEnhet: String,
+    suspend fun createSykmelding(
+        journalpostId: String,
+        norsk: Boolean,
+        navEnhet: String?,
     ): JournalpostResult {
         val trimedJournalpostId = journalpostId.trim()
+        requireAccess(security.hasAccessToJournalpostId(trimedJournalpostId))
         if (journalpostService.isSykmeldingCreated(trimedJournalpostId)) {
             log.info("Sykmelding already created for journalpost id $trimedJournalpostId")
             return JournalpostStatus(

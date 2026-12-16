@@ -16,11 +16,10 @@ import no.nav.sykdig.nasjonal.models.FerdigstillRegistrering
 import no.nav.sykdig.nasjonal.models.SmRegistreringManuell
 import no.nav.sykdig.nasjonal.models.Veileder
 import no.nav.sykdig.shared.*
+import no.nav.sykdig.shared.config.currentUser
 import no.nav.sykdig.shared.utils.getLoggingMeta
 import no.nav.sykdig.utenlandsk.services.JournalpostService
-import org.springframework.stereotype.Service
 
-@Service
 class NasjonalFerdigstillingService(
     private val journalpostService: JournalpostService,
     private val nasjonalSykmeldingMapper: NasjonalSykmeldingMapper,
@@ -83,7 +82,7 @@ class NasjonalFerdigstillingService(
                 sykmeldingId = sykmeldingId,
                 sykmelder = sykmelder,
                 navEnhet = navEnhet,
-                veileder = nasjonalSykmeldingMapper.getNavIdent(),
+                veileder = Veileder(currentUser().navIdent),
                 avvist = false,
                 oppgave = null,
             )
@@ -118,7 +117,7 @@ class NasjonalFerdigstillingService(
             validationResult.status == Status.OK ||
                 validationResult.status == Status.MANUAL_PROCESSING
         ) {
-            val veileder = nasjonalSykmeldingMapper.getNavIdent()
+            val veileder = ferdigstillRegistrering.veileder
             log.info(
                 "oppgave er ok, skal ferdigstille i dokarkiv og oppgave {}",
                 StructuredArguments.fields(loggingMeta),
@@ -276,7 +275,7 @@ class NasjonalFerdigstillingService(
         return "--- $formattedTimestamp ${veileder.veilederIdent}, $navEnhet ---\n$oppdatertBeskrivelse\n\n$opprinneligBeskrivelse"
     }
 
-    fun ferdigstillOgSendOppgaveTilGosys(
+    suspend fun ferdigstillOgSendOppgaveTilGosys(
         oppgaveId: String,
         navEnhet: String,
         eksisterendeOppgave: NasjonalManuellOppgaveDAO,
@@ -287,7 +286,7 @@ class NasjonalFerdigstillingService(
             "Sender nasjonal oppgave med id $oppgaveId til Gosys {}",
             StructuredArguments.fields(loggingMeta),
         )
-        val navIdent = nasjonalSykmeldingMapper.getNavIdent().veilederIdent
+        val navIdent = currentUser().navIdent
         gosysService.sendNasjonalOppgaveTilGosys(
             oppgaveId = oppgaveId,
             sykmeldingId = sykmeldingId,

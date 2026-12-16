@@ -1,25 +1,18 @@
 package no.nav.sykdig.nasjonal.helsenett.client
 
+import io.ktor.client.call.body
+import io.ktor.client.request.header
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentLength
 import net.logstash.logback.argument.StructuredArguments
 import no.nav.sykdig.shared.LoggingMeta
 import no.nav.sykdig.shared.applog
-import no.nav.sykdig.shared.securelog
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
-import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.config.DownstreamException
 
-@Component
-class SmtssClient(
-    @Value("\${smtss.url}") private val smtssUrl: String,
-    private val smtssM2mRestTemplate: RestTemplate,
-) {
-
-    val log = applog()
-    val securelog = securelog()
+class SmtssClient(private val client: DownstreamClient) {
+    private val log = applog()
 
     suspend fun findBestTssInfotrygd(
         samhandlerFnr: String,
@@ -27,30 +20,25 @@ class SmtssClient(
         loggingMeta: LoggingMeta,
         sykmeldingId: String,
     ): String? {
-
-        val headers = HttpHeaders()
-        headers["samhandlerFnr"] = samhandlerFnr
-        headers["samhandlerOrgName"] = samhandlerOrgName
-        headers["requestId"] = sykmeldingId
         try {
             val response =
-                smtssM2mRestTemplate.exchange(
-                    "$smtssUrl/api/v1/samhandler/infotrygd",
-                    HttpMethod.GET,
-                    HttpEntity<TSSident>(headers),
-                    TSSident::class.java,
-                )
-            if (response.statusCode.is2xxSuccessful) {
-                return response.body?.tssid
-            }
-        } catch (httpClientErrorException: HttpClientErrorException) {
+                client.request(HttpMethod.Get, "/api/v1/samhandler/infotrygd") {
+                    header("samhandlerFnr", samhandlerFnr)
+                    header("samhandlerOrgName", samhandlerOrgName)
+                    header("requestId", sykmeldingId)
+                }
+            if (response.status == HttpStatusCode.NoContent || response.contentLength() == 0L)
+                return null
+            return response.body<TSSident>().tssid
+        } catch (e: DownstreamException) {
+            if (e.status.value !in 400..499) throw e
             log.warn(
                 "smtss responded with an error code {} for {}",
-                httpClientErrorException.statusCode,
+                e.status,
                 StructuredArguments.fields(loggingMeta),
             )
+            return null
         }
-        return null
     }
 }
 

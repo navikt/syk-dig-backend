@@ -7,7 +7,6 @@ import no.nav.sykdig.nasjonal.helsenett.SykmelderService
 import no.nav.sykdig.nasjonal.models.Godkjenning
 import no.nav.sykdig.nasjonal.models.SmRegistreringManuell
 import no.nav.sykdig.nasjonal.models.Sykmelder
-import no.nav.sykdig.nasjonal.models.Veileder
 import no.nav.sykdig.pdl.PersonService
 import no.nav.sykdig.shared.LoggingMeta
 import no.nav.sykdig.shared.ReceivedSykmelding
@@ -20,11 +19,7 @@ import no.nav.sykdig.utenlandsk.mapping.extractHelseOpplysningerArbeidsuforhet
 import no.nav.sykdig.utenlandsk.mapping.get
 import no.nav.sykdig.utenlandsk.mapping.toString
 import no.nav.sykdig.utenlandsk.models.Merknad
-import org.springframework.security.core.context.SecurityContextHolder
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
-import org.springframework.stereotype.Service
 
-@Service
 class NasjonalSykmeldingMapper(
     private val sykmelderService: SykmelderService,
     private val personService: PersonService,
@@ -122,18 +117,6 @@ class NasjonalSykmeldingMapper(
                 verdi
             }
         }
-
-    fun getNavIdent(): Veileder {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as JwtAuthenticationToken
-        return Veileder(authentication.token.claims["NAVident"].toString())
-    }
-
-    fun getNavEmail(): String {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as JwtAuthenticationToken
-        return authentication.token.claims["preferred_username"].toString()
-    }
 }
 
 fun isValidOppgaveId(oppgaveId: String): Boolean {

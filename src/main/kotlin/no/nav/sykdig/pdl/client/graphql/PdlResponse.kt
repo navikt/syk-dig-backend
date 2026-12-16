@@ -1,8 +1,5 @@
 package no.nav.sykdig.pdl.client.graphql
 
-import no.nav.sykdig.shared.jsonMapper
-import tools.jackson.module.kotlin.readValue
-
 const val PDL_QUERY =
     """
     query(${"$"}ident: ID!){
@@ -80,8 +77,6 @@ const val PDL_QUERY =
     }
 """
 
-data class Data(val data: PdlResponse?)
-
 data class PdlResponse(val hentPerson: PdlPerson?, val identer: PdlIdenter?)
 
 data class PdlIdenter(val identer: List<PdlIdent>)
@@ -146,5 +141,3 @@ data class PdlUtenlandskAdresse(
 )
 
 data class PdlNavn(val fornavn: String, val mellomnavn: String?, val etternavn: String)
-
-fun mapToPdlResponse(json: String): PdlResponse = jsonMapper.readValue<Data>(json).data!!

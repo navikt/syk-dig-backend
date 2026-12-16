@@ -4,13 +4,11 @@ import no.nav.syfo.oppgave.saf.model.DokumentMedTittel
 import no.nav.sykdig.saf.graphql.DokumentInfo
 import no.nav.sykdig.saf.graphql.Journalstatus
 import no.nav.sykdig.shared.applog
-import org.springframework.stereotype.Component
 
-@Component
 class SafJournalpostService(private val safJournalpostGraphQlClient: SafJournalpostGraphQlClient) {
     val logger = applog()
 
-    fun getDokumenterM2m(
+    suspend fun getDokumenterM2m(
         journalpostId: String,
         sykmeldingId: String,
         source: String,
@@ -49,7 +47,7 @@ class SafJournalpostService(private val safJournalpostGraphQlClient: SafJournalp
         } ?: false
     }
 
-    fun erIkkeJournalfort(journalpostId: String): Boolean {
+    suspend fun erIkkeJournalfort(journalpostId: String): Boolean {
         val journalpost = safJournalpostGraphQlClient.getJournalpostNasjonal(journalpostId)
         return erIkkeJournalfort(journalpost.journalpost?.journalstatus)
     }

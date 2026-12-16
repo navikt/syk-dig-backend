@@ -1,55 +1,24 @@
 package no.nav.sykdig.tilgangskontroll
 
+import io.ktor.client.request.setBody
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import no.nav.sykdig.shared.applog
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod.POST
-import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
-import org.springframework.resilience.annotation.Retryable
-import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.exchange
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.config.DownstreamException
 
-@Component
-class TilgangskontrollOboClient(
-    @param:Value("\${tilgangskontroll.url}") private val url: String,
-    private val tilgangskontrollRestTemplate: RestTemplate,
-) {
-    companion object {
-        const val TILGANGSMASKIN_API_PATH = "/api/v1/komplett"
-    }
+class TilgangskontrollOboClient(private val client: DownstreamClient) {
+    private val log = applog()
 
-    val log = applog()
-
-    @Retryable
-    fun sjekkTilgangVeileder(fnr: String): Boolean {
-        val headers = HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_JSON
-
+    suspend fun sjekkTilgangVeileder(fnr: String): Boolean {
         try {
-            val response =
-                tilgangskontrollRestTemplate.exchange<String>(
-                    accessToUserV2Url(),
-                    POST,
-                    HttpEntity(fnr, headers),
-                )
-            log.info("tilgangsmaskin svarer med httpResponse status kode: ${response.statusCode}")
-            return response.statusCode == HttpStatus.NO_CONTENT
-        } catch (e: HttpClientErrorException) {
-            return if (e.statusCode.value() == 403) {
-                log.warn("tilgangskontroll returnerte 403", e)
-                false
-            } else {
-                log.error("HttpClientErrorException mot tilgangskontroll", e)
-                false
-            }
+            val response = client.request(HttpMethod.Post, "/api/v1/komplett") { setBody(fnr) }
+            log.info("tilgangsmaskin svarer med httpResponse status kode: ${response.status}")
+            return response.status == HttpStatusCode.NoContent
+        } catch (e: DownstreamException) {
+            if (e.status.value !in 400..499) throw e
+            log.warn("tilgangskontroll returnerte ${e.status}")
+            return false
         }
-    }
-
-    fun accessToUserV2Url(): String {
-        return "$url$TILGANGSMASKIN_API_PATH"
     }
 }

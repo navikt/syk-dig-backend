@@ -2,11 +2,9 @@ package no.nav.sykdig.shared.metrics
 
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tags
-import org.springframework.stereotype.Component
 
 const val METRICS_NS = "sykdigbackend"
 
-@Component
 class MetricRegister(private val registry: MeterRegistry) {
     val reg = registry
 

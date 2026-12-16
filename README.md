@@ -5,9 +5,10 @@ This project contains the application code and infrastructure for syk-dig-backen
 
 ## Technologies used
 * Kotlin
-* Spring boot
+* Ktor
+* GraphQL Java
 * Gradle
-* Junit
+* JUnit
 
 ## Requirements for developing the application
 #### Java
@@ -33,10 +34,20 @@ or install it: https://docs.docker.com/engine/install/
 #### Compile and package application
 To build locally and run the integration tests you can simply run 
 ``` bash
-./gradlew bootJar
+./gradlew test shadowJar
 ```
 or  on windows 
-`gradlew.bat bootJar`
+`gradlew.bat test shadowJar`
+
+The executable JAR is `build/libs/app.jar`. Run it with `java -jar build/libs/app.jar`
+or use `./gradlew run`. The server listens on port 8080 by default (`APPLICATION_PORT`).
+It uses the database, Kafka, Azure, leader election and downstream service environment
+variables defined in [Environment.kt](src/main/kotlin/no/nav/sykdig/Environment.kt).
+NAIS supplies these in deployment; integration tests use Testcontainers.
+
+`POST /api/graphql` and `GET /api/document/...` require a bearer token. The health
+probe (`/internal/health`), Prometheus metrics (`/internal/prometheus`) and GraphQL
+schema (`/schema.json`) are public.
 
 #### Creating a docker image
 Creating a docker image should be as simple as
@@ -46,7 +57,7 @@ docker build -t syk-dig-backend .
 
 #### Running a docker image
 ``` bash
-docker run --rm -it -p 8080:8080 syk-dig-backend
+docker run --rm -it --env-file /path/to/local.env -p 8080:8080 syk-dig-backend
 ```
 
 ### Upgrading the Gradle wrapper version to latest

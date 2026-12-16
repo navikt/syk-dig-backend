@@ -1,50 +1,34 @@
 package no.nav.sykdig.nasjonal.helsenett.client
 
+import io.ktor.client.call.body
+import io.ktor.client.request.header
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentLength
 import no.nav.sykdig.nasjonal.helsenett.Behandler
 import no.nav.sykdig.shared.applog
+import no.nav.sykdig.shared.config.DownstreamClient
+import no.nav.sykdig.shared.config.DownstreamException
 import no.nav.sykdig.shared.exceptions.SykmelderNotFoundException
-import no.nav.sykdig.shared.securelog
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.HttpEntity
-import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
-import org.springframework.http.HttpStatus
-import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
 
-@Component
-class HelsenettClient(
-    @Value("\${helsenett.url}") private val helsenettUrl: String,
-    private val helsenettM2mRestTemplate: RestTemplate,
-) {
-    val log = applog()
-    val securelog = securelog()
+class HelsenettClient(private val client: DownstreamClient) {
+    private val log = applog()
 
-    fun getBehandler(hprNummer: String, callId: String): Behandler {
+    suspend fun getBehandler(hprNummer: String, callId: String): Behandler {
         log.info("Henter behandler fra syfohelsenettproxy for callId {}", callId)
-
-        val headers = HttpHeaders()
-        headers["Nav-CallId"] = callId
-        headers["hprNummer"] = hprNummer
-
         val response =
             try {
-                helsenettM2mRestTemplate.exchange(
-                    "$helsenettUrl/api/v2/behandlerMedHprNummer",
-                    HttpMethod.GET,
-                    HttpEntity<Any>(headers),
-                    Behandler::class.java,
-                )
-            } catch (e: HttpClientErrorException) {
-                if (e.statusCode == HttpStatus.NOT_FOUND) {
-                    throw SykmelderNotFoundException(
-                        "Behandler ikke funnet for hprNummer $hprNummer"
-                    )
+                client.request(HttpMethod.Get, "/api/v2/behandlerMedHprNummer") {
+                    header("Nav-CallId", callId)
+                    header("hprNummer", hprNummer)
                 }
-                throw e
+            } catch (e: DownstreamException) {
+                if (e.status != HttpStatusCode.NotFound) throw e
+                throw SykmelderNotFoundException("Behandler ikke funnet for hprNummer $hprNummer")
             }
-        return response.body
-            ?: throw SykmelderNotFoundException("Behandler ikke funnet for hprNummer $hprNummer")
+        if (response.status == HttpStatusCode.NoContent || response.contentLength() == 0L) {
+            throw SykmelderNotFoundException("Behandler ikke funnet for hprNummer $hprNummer")
+        }
+        return response.body()
     }
 }

@@ -1,7 +1,6 @@
 package no.nav.sykdig.nasjonal.services
 
-import com.netflix.graphql.dgs.exceptions.DgsBadRequestException
-import com.netflix.graphql.dgs.exceptions.DgsEntityNotFoundException
+import io.opentelemetry.instrumentation.annotations.WithSpan
 import net.logstash.logback.argument.StructuredArguments
 import net.logstash.logback.argument.StructuredArguments.kv
 import no.nav.sykdig.generated.types.LagreNasjonalOppgaveStatus
@@ -9,22 +8,19 @@ import no.nav.sykdig.generated.types.LagreNasjonalOppgaveStatusEnum
 import no.nav.sykdig.generated.types.LagreOppgaveResult
 import no.nav.sykdig.gosys.GosysService
 import no.nav.sykdig.nasjonal.db.models.Utfall
-import no.nav.sykdig.nasjonal.mapping.NasjonalSykmeldingMapper
 import no.nav.sykdig.nasjonal.models.*
+import no.nav.sykdig.saf.PdfLoadingState
 import no.nav.sykdig.saf.SafClient
 import no.nav.sykdig.shared.*
 import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.auditLogger.AuditLogger
+import no.nav.sykdig.shared.config.currentUser
+import no.nav.sykdig.shared.exceptions.ClientException
+import no.nav.sykdig.shared.exceptions.NoOppgaveException
 import no.nav.sykdig.shared.metrics.MetricRegister
 import no.nav.sykdig.shared.utils.getLoggingMeta
-import no.nav.sykdig.utenlandsk.api.getPdfResult
-import org.springframework.http.ResponseEntity
-import org.springframework.stereotype.Service
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 
-@Service
 class NasjonalOppgaveService(
-    private val nasjonalSykmeldingMapper: NasjonalSykmeldingMapper,
     private val safClient: SafClient,
     private val nasjonalFerdigstillingService: NasjonalFerdigstillingService,
     private val metricRegister: MetricRegister,
@@ -34,12 +30,10 @@ class NasjonalOppgaveService(
     val log = applog()
     val securelog = securelog()
     val auditLogger = auditlog()
-    val mapper = jacksonMapperBuilder().build()
 
     val logger = applog()
-    val objectMapper = jacksonMapperBuilder().build()
 
-    fun behandleNasjonalOppgaveFraKafka(papirSmRegistering: PapirSmRegistering) {
+    suspend fun behandleNasjonalOppgaveFraKafka(papirSmRegistering: PapirSmRegistering) {
         val loggingMeta = getLoggingMeta(papirSmRegistering.sykmeldingId, papirSmRegistering)
         logger.info(
             "Behandler manuell papirsykmelding fra kafka for sykmeldingId: {}",
@@ -84,7 +78,7 @@ class NasjonalOppgaveService(
     ): LagreOppgaveResult {
         val oppgave =
             nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
-                ?: throw DgsEntityNotFoundException(
+                ?: throw NoOppgaveException(
                     "Fant ikke oppgave som skal korrigeres, oppgaveId: $oppgaveId"
                 )
         log.info("Forsøker å korrigere sykmelding med oppgaveId $oppgaveId")
@@ -106,17 +100,17 @@ class NasjonalOppgaveService(
     ): LagreOppgaveResult {
         securelog.info(
             "sender papirsykmelding med oppgaveId $oppgaveId {}",
-            kv("smregistreringManuell", objectMapper.writeValueAsString(papirSykmelding)),
+            kv("smregistreringManuell", jsonMapper.writeValueAsString(papirSykmelding)),
         )
         val oppgave =
             nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
-                ?: throw DgsEntityNotFoundException(
+                ?: throw NoOppgaveException(
                     "Fant ikke oppgave som skal sendes, oppgaveId: $oppgaveId"
                 )
 
         if (oppgave.ferdigstilt) {
             log.info("Oppgave med id $oppgaveId er allerede ferdigstilt")
-            throw DgsBadRequestException("Oppgave med id $oppgaveId er allerede ferdigstilt")
+            throw ClientException("Oppgave med id $oppgaveId er allerede ferdigstilt")
         }
         log.info(
             "Forsøker å sende inn papirsykmelding med sykmeldingId ${oppgave.sykmeldingId} oppgaveId ${oppgave.oppgaveId}"
@@ -139,14 +133,14 @@ class NasjonalOppgaveService(
         val lokalOppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
         if (lokalOppgave == null) {
             log.info("Fant ikke oppgave som skulle avvises: $oppgaveId")
-            throw DgsEntityNotFoundException("Fant ikke oppgave som skulle avvises: $oppgaveId")
+            throw NoOppgaveException("Fant ikke oppgave som skulle avvises: $oppgaveId")
         }
         if (lokalOppgave.ferdigstilt) {
             log.info("Oppgave med id $oppgaveId er allerede ferdigstilt")
-            throw DgsBadRequestException("Oppgave med id $oppgaveId er allerede ferdigstilt")
+            throw ClientException("Oppgave med id $oppgaveId er allerede ferdigstilt")
         }
         log.info("Avviser oppgave med oppgaveId: $oppgaveId. Avvisningsgrunn: $avvisningsgrunn")
-        val veilederIdent = nasjonalSykmeldingMapper.getNavIdent().veilederIdent
+        val veilederIdent = currentUser().navIdent
         nasjonalFerdigstillingService.ferdigstillNasjonalAvvistOppgave(
             lokalOppgave,
             oppgaveId.toInt(),
@@ -170,7 +164,7 @@ class NasjonalOppgaveService(
                     operation = AuditLogger.Operation.WRITE,
                     requestPath = "/api/v1/oppgave/$oppgaveId/avvis",
                     permit = AuditLogger.Permit.PERMIT,
-                    navEmail = nasjonalSykmeldingMapper.getNavEmail(),
+                    navEmail = currentUser().username,
                 )
         )
 
@@ -181,18 +175,17 @@ class NasjonalOppgaveService(
         )
     }
 
-    fun getRegisterPdf(oppgaveId: String, dokumentInfoId: String): ResponseEntity<Any> {
+    @WithSpan
+    suspend fun getRegisterPdf(oppgaveId: String, dokumentInfoId: String): PdfLoadingState {
         val oppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
         requireNotNull(oppgave)
-        val pdfResult =
-            safClient.getPdfFraSaf(oppgave.journalpostId, dokumentInfoId, oppgave.sykmeldingId)
-        return getPdfResult(pdfResult)
+        return safClient.getPdfFraSaf(oppgave.journalpostId, dokumentInfoId, oppgave.sykmeldingId)
     }
 
-    fun oppgaveTilGosys(oppgaveId: String, navEnhet: String) {
+    suspend fun oppgaveTilGosys(oppgaveId: String, navEnhet: String) {
         val eksisterendeOppgave = nasjonalDbService.getOppgaveByOppgaveId(oppgaveId)
         requireNotNull(eksisterendeOppgave)
-        val navIdent = nasjonalSykmeldingMapper.getNavIdent()
+        val navIdent = currentUser().navIdent
         val loggingMeta = getLoggingMeta(eksisterendeOppgave.sykmeldingId, eksisterendeOppgave)
         nasjonalFerdigstillingService.ferdigstillOgSendOppgaveTilGosys(
             oppgaveId,
@@ -202,7 +195,7 @@ class NasjonalOppgaveService(
         nasjonalDbService.updateOppgave(
             eksisterendeOppgave.sykmeldingId,
             Utfall.SENDT_TIL_GOSYS.toString(),
-            navIdent.veilederIdent,
+            navIdent,
             null,
             null,
             null,
