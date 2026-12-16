@@ -2,10 +2,11 @@ package no.nav.sykdig
 
 import com.auth0.jwk.JwkProviderBuilder
 import io.ktor.server.application.Application
-import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.di.dependencies
+import io.ktor.server.plugins.di.resolve
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import java.net.URI
@@ -26,11 +27,12 @@ import no.nav.sykdig.nasjonal.kafka.NasjonalOppgaveListener
 import no.nav.sykdig.nasjonal.mapping.NasjonalSykmeldingMapper
 import no.nav.sykdig.nasjonal.services.*
 import no.nav.sykdig.pdl.PersonService
+import no.nav.sykdig.saf.SafClient
 import no.nav.sykdig.saf.SafJournalpostService
 import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.ReceivedSykmelding
 import no.nav.sykdig.shared.config.GraphQLApi
-import no.nav.sykdig.shared.config.HttpClients
+import no.nav.sykdig.shared.config.configureHttpClients
 import no.nav.sykdig.shared.config.configureServer
 import no.nav.sykdig.shared.config.kafka.SYK_DIG_OPPGAVE_TOPIC
 import no.nav.sykdig.shared.kafka.SykmeldingProducer
@@ -49,6 +51,7 @@ import no.nav.sykdig.utenlandsk.models.CreateSykmeldingKafkaMessage
 import no.nav.sykdig.utenlandsk.poststed.PoststedCronJob
 import no.nav.sykdig.utenlandsk.poststed.api.AdresseDataFetchers
 import no.nav.sykdig.utenlandsk.services.*
+import org.apache.kafka.clients.producer.Producer
 
 fun main() {
     val env = Environment()
@@ -65,130 +68,25 @@ fun main() {
         .start(wait = true)
 }
 
-private fun <T : AutoCloseable> Application.manage(resource: T): T {
-    monitor.subscribe(ApplicationStopped) { resource.close() }
-    return resource
-}
-
 fun Application.module(env: Environment) {
+    configureDependencies(env)
+    configureHttpClients()
+    configureServices()
+
+    val db: Database by dependencies
+    db.flyway.migrate()
+    val jobs = startBackgroundJobs()
+    val registry: PrometheusMeterRegistry by dependencies
+    val api: GraphQLApi by dependencies
+    val security: OppgaveSecurityService by dependencies
+    val nasjonal: NasjonalOppgaveService by dependencies
+    val sykDig: SykDigOppgaveService by dependencies
+    val saf: SafClient by dependencies
     val jwks =
         JwkProviderBuilder(URI.create(env.jwkKeysUrl).toURL())
             .cached(10, Duration.ofHours(24))
             .rateLimited(10, 1, TimeUnit.MINUTES)
             .build()
-    val db = manage(Database(env.databaseUrl, env.databaseUsername, env.databasePassword))
-    db.flyway.migrate()
-    val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
-    monitor.subscribe(ApplicationStopped) { registry.close() }
-    val metrics = MetricRegister(registry)
-    val clients = manage(HttpClients(env))
-    val sykmeldingProducer =
-        SykmeldingProducer(
-            manage(env.kafka.producer<ReceivedSykmelding>()),
-            env.appName,
-            env.namespace,
-        )
-    val createProducer = manage(env.kafka.producer<CreateSykmeldingKafkaMessage>())
-
-    val oppgaver = OppgaveRepository(db)
-    val journalposter = JournalpostSykmeldingRepository(db)
-    val poststeder = PoststedRepository(db)
-    val nasjonalDb =
-        NasjonalDbService(NasjonalOppgaveRepository(db), NasjonalSykmeldingRepository(db))
-    val person = PersonService(clients.pdl)
-    val gosys = GosysService(clients.oppgave, metrics)
-    val sykmelder = SykmelderService(clients.helsenett, person, clients.smtss)
-    val safJournalpost = SafJournalpostService(clients.safJournalpost)
-    val documents = DocumentService(oppgaver, clients.dokarkiv, db)
-    val ferdigstilling =
-        FerdigstillingService(
-            clients.safJournalpost,
-            clients.dokarkiv,
-            clients.oppgave,
-            sykmeldingProducer,
-            documents,
-        )
-    val sykDig = SykDigOppgaveService(oppgaver, ferdigstilling, clients.oppgave, db)
-    val utenlandsk =
-        UtenlandskOppgaveService(sykDig, gosys, person, metrics, RegelvalideringService(), db)
-    val journalpost =
-        JournalpostService(
-            SykmeldingService(createProducer, journalposter),
-            person,
-            sykDig,
-            journalposter,
-            metrics,
-            safJournalpost,
-            clients.dokarkiv,
-        )
-    val nasjonalFerdigstilling =
-        NasjonalFerdigstillingService(
-            journalpost,
-            NasjonalSykmeldingMapper(sykmelder, person),
-            sykmelder,
-            clients.oppgave,
-            gosys,
-            NasjonalKafkaService(sykmeldingProducer),
-            nasjonalDb,
-            NasjonalRegelvalideringService(clients.regel),
-        )
-    val nasjonal =
-        NasjonalOppgaveService(clients.saf, nasjonalFerdigstilling, metrics, gosys, nasjonalDb)
-    val security =
-        OppgaveSecurityService(
-            clients.tilgangsmaskin,
-            sykDig,
-            clients.safJournalpost,
-            person,
-            nasjonalDb,
-            env.korrigeringGroupId,
-            env.nasjonalGroupId,
-            env.utlandGroupId,
-            utenlandsk,
-        )
-    val api =
-        GraphQLApi(
-            UtenlandskOppgaveDataFetcher(utenlandsk, security),
-            NasjonalOppgaveDataFetcher(
-                nasjonalDb,
-                nasjonal,
-                security,
-                PasientNavnService(clients.pdl),
-                sykmelder,
-            ),
-            JournalpostDataFetcher(clients.safJournalpost, journalpost, security),
-            DocumentMutation(documents, security),
-            AdresseDataFetchers(poststeder),
-        )
-
-    val mottak =
-        MottaOppgaverFraKafka(env.cluster, oppgaver, metrics, clients.oppgave, safJournalpost)
-    val poststedJob = PoststedCronJob(clients.leaderElection, clients.kodeverk, poststeder)
-    val jobs =
-        listOf(
-            startConsumer(
-                env.kafka,
-                env.smregTopic,
-                "smregistrering-backend-consumer",
-                "none",
-                NasjonalOppgaveListener(nasjonal, nasjonalDb)::listen,
-            ),
-            startConsumer(
-                env.kafka,
-                env.oppgaveTopic,
-                "syk-dig-oppgavelytter-consumer",
-                "none",
-                OppgaveListener(mottak)::listen,
-            ),
-            startConsumer(
-                env.kafka,
-                SYK_DIG_OPPGAVE_TOPIC,
-                "syk-dig-backend-consumer",
-                "latest",
-                SykDigOppgaveListener(mottak)::listen,
-            ),
-            launch(Dispatchers.IO) { poststedJob.schedule() },
-        )
 
     configureServer(
         jwks,
@@ -198,6 +96,107 @@ fun Application.module(env: Environment) {
         api,
         healthy = { jobs.all { it.isActive } && db.isHealthy() },
     ) {
-        documentRoutes(security, nasjonal, sykDig, clients.saf)
+        documentRoutes(security, nasjonal, sykDig, saf)
     }
+}
+
+private fun Application.configureDependencies(env: Environment) {
+    dependencies {
+        provide<Environment> { env }
+        provide<Database> { Database(env.databaseUrl, env.databaseUsername, env.databasePassword) }
+        provide<PrometheusMeterRegistry> {
+            PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        } cleanup { it.close() }
+        provide(MetricRegister::class)
+        provide<Producer<String, ReceivedSykmelding>> { env.kafka.producer() }
+        provide<Producer<String, CreateSykmeldingKafkaMessage>> { env.kafka.producer() }
+        provide<SykmeldingProducer> { SykmeldingProducer(resolve(), env.appName, env.namespace) }
+    }
+}
+
+private fun Application.configureServices() {
+    val env: Environment by dependencies
+    dependencies {
+        provide(OppgaveRepository::class)
+        provide(JournalpostSykmeldingRepository::class)
+        provide(PoststedRepository::class)
+        provide(NasjonalOppgaveRepository::class)
+        provide(NasjonalSykmeldingRepository::class)
+        provide(NasjonalDbService::class)
+        provide(PersonService::class)
+        provide(GosysService::class)
+        provide(SykmelderService::class)
+        provide(SafJournalpostService::class)
+        provide(DocumentService::class)
+        provide(FerdigstillingService::class)
+        provide(SykDigOppgaveService::class)
+        provide(RegelvalideringService::class)
+        provide(UtenlandskOppgaveService::class)
+        provide(SykmeldingService::class)
+        provide(JournalpostService::class)
+        provide(NasjonalSykmeldingMapper::class)
+        provide(NasjonalKafkaService::class)
+        provide(NasjonalRegelvalideringService::class)
+        provide(NasjonalFerdigstillingService::class)
+        provide(NasjonalOppgaveService::class)
+        provide(PasientNavnService::class)
+        provide<OppgaveSecurityService> {
+            OppgaveSecurityService(
+                resolve(),
+                resolve(),
+                resolve(),
+                resolve(),
+                resolve(),
+                env.korrigeringGroupId,
+                env.nasjonalGroupId,
+                env.utlandGroupId,
+                resolve(),
+            )
+        }
+        provide(UtenlandskOppgaveDataFetcher::class)
+        provide(NasjonalOppgaveDataFetcher::class)
+        provide(JournalpostDataFetcher::class)
+        provide(DocumentMutation::class)
+        provide(AdresseDataFetchers::class)
+        provide(GraphQLApi::class)
+        provide<MottaOppgaverFraKafka> {
+            MottaOppgaverFraKafka(env.cluster, resolve(), resolve(), resolve(), resolve())
+        }
+        provide(NasjonalOppgaveListener::class)
+        provide(OppgaveListener::class)
+        provide(SykDigOppgaveListener::class)
+        provide(PoststedCronJob::class)
+    }
+}
+
+private fun Application.startBackgroundJobs(): List<kotlinx.coroutines.Job> {
+    val env: Environment by dependencies
+    val nasjonal: NasjonalOppgaveListener by dependencies
+    val oppgave: OppgaveListener by dependencies
+    val sykDig: SykDigOppgaveListener by dependencies
+    val poststedJob: PoststedCronJob by dependencies
+    return listOf(
+        startConsumer(
+            env.kafka,
+            env.smregTopic,
+            "smregistrering-backend-consumer",
+            "none",
+            nasjonal::listen,
+        ),
+        startConsumer(
+            env.kafka,
+            env.oppgaveTopic,
+            "syk-dig-oppgavelytter-consumer",
+            "none",
+            oppgave::listen,
+        ),
+        startConsumer(
+            env.kafka,
+            SYK_DIG_OPPGAVE_TOPIC,
+            "syk-dig-backend-consumer",
+            "latest",
+            sykDig::listen,
+        ),
+        launch(Dispatchers.IO) { poststedJob.schedule() },
+    )
 }

@@ -28,7 +28,7 @@
         </encoder>
     </appender>
 
-    <logger name="securelog" level="INFO" additivity="false">
+    <logger name="teamlog" level="INFO" additivity="false">
         <appender-ref ref="secure_log" />
     </logger>
 

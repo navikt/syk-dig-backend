@@ -18,14 +18,10 @@ application {
     mainClass.set("no.nav.sykdig.SykDigBackendApplicationKt")
 }
 
-repositories {
-    mavenCentral()
-    maven {
-        url = uri("https://github-package-registry-mirror.gc.nav.no/cached/maven-release")
-    }
+configurations.implementation {
+    exclude(group = "dev.hayden", module = "khealth")
 }
 
-val ktorVersion = "3.6.2"
 val postgresVersion = "42.7.15"
 val flywayVersion = "12.11.0"
 val tsmDiagnoserVersion = "2026.1.13"
@@ -44,19 +40,21 @@ val kluentVersion = "1.73"
 val mockitoKotlinVersion = "6.4.0"
 
 dependencies {
-    implementation(platform("io.ktor:ktor-bom:$ktorVersion"))
-    implementation("io.ktor:ktor-server-core")
-    implementation("io.ktor:ktor-server-netty")
-    implementation("io.ktor:ktor-server-auth-jwt")
-    implementation("io.ktor:ktor-server-content-negotiation")
-    implementation("io.ktor:ktor-server-default-headers")
-    implementation("io.ktor:ktor-serialization-jackson3")
-    implementation("io.ktor:ktor-server-status-pages")
-    implementation("io.ktor:ktor-server-metrics-micrometer")
-    implementation("io.ktor:ktor-client-core")
-    implementation("io.ktor:ktor-client-apache5")
-    implementation("io.ktor:ktor-client-content-negotiation")
-    implementation("com.github.ben-manes.caffeine:caffeine:3.2.4")
+    implementation(platform(ktorLibs.bom))
+    implementation(ktorLibs.server.core)
+    implementation(ktorLibs.server.di)
+    implementation(ktorLibs.server.netty)
+    implementation(ktorLibs.server.auth.jwt)
+    implementation(ktorLibs.server.contentNegotiation)
+    implementation(ktorLibs.server.defaultHeaders)
+    implementation(ktorLibs.serialization.jackson3)
+    implementation(ktorLibs.server.statusPages)
+    implementation(ktorLibs.server.metrics.micrometer)
+    implementation(ktorLibs.client.core)
+    implementation(ktorLibs.client.apache5)
+    implementation(ktorLibs.client.contentNegotiation)
+    implementation(tsmKtorLibs.core)
+    implementation(tsmKtorLibs.kafka)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("com.graphql-java:graphql-java:$graphqlVersion")
     implementation("com.graphql-java:graphql-java-extended-scalars:24.1")
@@ -81,8 +79,8 @@ dependencies {
     implementation("com.migesok:jaxb-java-time-adapters:$javaTimeAdapterVersion")
     implementation("io.opentelemetry.instrumentation:opentelemetry-instrumentation-annotations:$opentelemetryVersion")
 
-    testImplementation("io.ktor:ktor-server-test-host")
-    testImplementation("io.ktor:ktor-client-mock")
+    testImplementation(ktorLibs.server.testHost)
+    testImplementation(ktorLibs.client.mock)
     testImplementation("org.testcontainers:testcontainers:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-postgresql:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-kafka:$testContainersVersion")

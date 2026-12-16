@@ -101,9 +101,10 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                 put("DB_PASSWORD", postgres.password)
                 put("AZURE_OPENID_CONFIG_ISSUER", "https://issuer.invalid")
                 put("AZURE_OPENID_CONFIG_JWKS_URI", "https://issuer.invalid/keys")
-                put("AZURE_OPENID_CONFIG_TOKEN_ENDPOINT", "https://issuer.invalid/token")
                 put("AZURE_APP_CLIENT_ID", "test-app")
-                put("AZURE_APP_CLIENT_SECRET", UUID.randomUUID().toString())
+                put("NAIS_TOKEN_ENDPOINT", "http://texas/token")
+                put("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas/introspect")
+                put("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange")
                 put("SYKMELDING_KORIGERING_GROUP_ID", "korrigering")
                 put("SYKMELDING_NASJONAL_GROUP_ID", "nasjonal")
                 put("SYKMELDING_UTLAND_GROUP_ID", "utland")
@@ -114,7 +115,7 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                 put("KAFKA_CREDSTORE_PASSWORD", "")
                 put("OPPGAVE_TOPIC", "oppgave")
                 put("SMREG_TOPIC", "smreg")
-                put("TILGANGSMASKIN_SCOPE", "tilgangsmaskin")
+                put("TILGANGSMASKIN_SCOPE", "dev-gcp.tilgangsmaskin.populasjonstilgangskontroll")
                 put("TILGANGSMASKIN_URL", "http://tilgangsmaskin")
                 listOf(
                         "SAF",
@@ -128,7 +129,7 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                     )
                     .forEach {
                         put("${it}_URL", "http://${it.lowercase()}")
-                        put("${it}_CLIENT_ID", it.lowercase())
+                        put("${it}_CLIENT_ID", "dev-gcp.test.${it.lowercase()}")
                     }
             }
         )

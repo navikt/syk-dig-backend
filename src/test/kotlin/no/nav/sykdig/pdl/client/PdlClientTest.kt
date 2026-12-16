@@ -13,6 +13,7 @@ import no.nav.sykdig.ServiceEndpoint
 import no.nav.sykdig.shared.config.DownstreamClient
 import no.nav.sykdig.shared.config.configureHttpClient
 import no.nav.sykdig.shared.jsonMapper
+import no.nav.tsm.ktor.auth.texas.TexasTarget
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -38,12 +39,9 @@ class PdlClientTest {
         }
         HttpClient(engine) { configureHttpClient() }
             .use { client ->
-                val pdl =
-                    PdlClient(
-                        DownstreamClient(client, ServiceEndpoint("http://pdl/graphql", "pdl")) {
-                            "pdl-token"
-                        }
-                    )
+                val endpoint =
+                    ServiceEndpoint("http://pdl/graphql", TexasTarget.DEV_FSS, "pdl", "pdl-api")
+                val pdl = PdlClient(DownstreamClient(client, endpoint) { "pdl-token" })
                 val pdlResponse = pdl.getPerson("ident", "callId")
                 assertEquals("UKONTROVERSIELL", pdlResponse.hentPerson?.navn?.first()?.fornavn)
             }

@@ -18,7 +18,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.jackson3.jackson
+import io.ktor.server.application.Application
+import io.ktor.server.plugins.di.DependencyResolver
+import io.ktor.server.plugins.di.dependencies
+import io.ktor.server.plugins.di.resolve
 import java.io.IOException
+import kotlinx.coroutines.cancel
 import no.nav.sykdig.Environment
 import no.nav.sykdig.ServiceEndpoint
 import no.nav.sykdig.dokarkiv.DokarkivClient
@@ -29,15 +34,59 @@ import no.nav.sykdig.nasjonal.helsenett.client.SmtssClient
 import no.nav.sykdig.pdl.client.PdlClient
 import no.nav.sykdig.saf.SafClient
 import no.nav.sykdig.saf.SafJournalpostGraphQlClient
-import no.nav.sykdig.shared.applog
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.tilgangskontroll.TilgangskontrollOboClient
 import no.nav.sykdig.utenlandsk.poststed.LeaderElection
 import no.nav.sykdig.utenlandsk.poststed.client.KodeverkClient
+import no.nav.tsm.ktor.auth.texas.Texas
+import no.nav.tsm.ktor.logger
 import tools.jackson.databind.JsonNode
 
+private const val RETRY_HTTP_CLIENT = "RetryHttpClient"
+
+fun Application.configureHttpClients() {
+    val env: Environment by dependencies
+    dependencies {
+        provide<HttpClient> {
+            HttpClient(Apache5) {
+                followRedirects = false
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 20_000
+                    socketTimeoutMillis = 20_000
+                    requestTimeoutMillis = 20_000
+                }
+            }
+        } cleanup { it.engine.cancel() }
+        provide<HttpClient>(RETRY_HTTP_CLIENT) {
+            resolve<HttpClient>().config { configureHttpClient() }
+        }
+        provide<Texas> { Texas(resolve(), env.texas) }
+        provide<EntraTokens> {
+            EntraTokens(resolve(), resolve(RETRY_HTTP_CLIENT), env.tokenExchangeEndpoint)
+        }
+        provide<OppgaveClient> { OppgaveClient(obo(env.oppgave), m2m(env.oppgave)) }
+        provide<SafClient> { SafClient(obo(env.saf)) }
+        provide<SafJournalpostGraphQlClient> {
+            SafJournalpostGraphQlClient(obo(env.saf), m2m(env.saf))
+        }
+        provide<DokarkivClient> { DokarkivClient(obo(env.dokarkiv)) }
+        provide<TilgangskontrollOboClient> { TilgangskontrollOboClient(obo(env.tilgangsmaskin)) }
+        provide<PdlClient> { PdlClient(m2m(env.pdl)) }
+        provide<NyRegelClient> { NyRegelClient(m2m(env.syfosmregler)) }
+        provide<HelsenettClient> { HelsenettClient(m2m(env.helsenett)) }
+        provide<SmtssClient> { SmtssClient(m2m(env.smtss)) }
+        provide<KodeverkClient> { KodeverkClient(m2m(env.kodeverk)) }
+        provide<LeaderElection> { LeaderElection(resolve(RETRY_HTTP_CLIENT), env.electorPath) }
+    }
+}
+
+private suspend fun DependencyResolver.m2m(endpoint: ServiceEndpoint) =
+    DownstreamClient(resolve(RETRY_HTTP_CLIENT), endpoint, resolve<EntraTokens>()::application)
+
+private suspend fun DependencyResolver.obo(endpoint: ServiceEndpoint) =
+    DownstreamClient(resolve(RETRY_HTTP_CLIENT), endpoint, resolve<EntraTokens>()::onBehalfOf)
+
 fun HttpClientConfig<*>.configureHttpClient() {
-    followRedirects = false
     install(ContentNegotiation) { jackson {} }
     install(HttpRequestRetry) {
         retryIf(3) { request, response ->
@@ -48,38 +97,6 @@ fun HttpClientConfig<*>.configureHttpClient() {
         }
         exponentialDelay()
     }
-    install(HttpTimeout) {
-        connectTimeoutMillis = 20_000
-        socketTimeoutMillis = 20_000
-        requestTimeoutMillis = 20_000
-    }
-}
-
-class HttpClients(
-    env: Environment,
-    private val http: HttpClient = HttpClient(Apache5) { configureHttpClient() },
-) : AutoCloseable {
-    private val azure =
-        AzureAdClient(http, env.azureTokenEndpoint, env.azureAppClientId, env.azureAppClientSecret)
-
-    private fun m2m(endpoint: ServiceEndpoint) =
-        DownstreamClient(http, endpoint, azure::clientCredentials)
-
-    private fun obo(endpoint: ServiceEndpoint) = DownstreamClient(http, endpoint, azure::onBehalfOf)
-
-    val oppgave = OppgaveClient(obo(env.oppgave), m2m(env.oppgave))
-    val saf = SafClient(obo(env.saf))
-    val safJournalpost = SafJournalpostGraphQlClient(obo(env.saf), m2m(env.saf))
-    val dokarkiv = DokarkivClient(obo(env.dokarkiv))
-    val tilgangsmaskin = TilgangskontrollOboClient(obo(env.tilgangsmaskin))
-    val pdl = PdlClient(m2m(env.pdl))
-    val regel = NyRegelClient(m2m(env.syfosmregler))
-    val helsenett = HelsenettClient(m2m(env.helsenett))
-    val smtss = SmtssClient(m2m(env.smtss))
-    val kodeverk = KodeverkClient(m2m(env.kodeverk))
-    val leaderElection = LeaderElection(http, env.electorPath)
-
-    override fun close() = http.close()
 }
 
 class DownstreamException(val status: HttpStatusCode, val responseBody: String) :
@@ -90,16 +107,17 @@ class DownstreamException(val status: HttpStatusCode, val responseBody: String) 
 class DownstreamClient(
     private val http: HttpClient,
     private val endpoint: ServiceEndpoint,
-    private val accessToken: suspend (String) -> String,
+    private val accessToken: suspend (ServiceEndpoint) -> String,
 ) {
-    private val log = applog()
+    private val log = logger()
 
     suspend fun request(
         method: HttpMethod,
         path: String = "",
         configure: HttpRequestBuilder.() -> Unit = {},
     ): HttpResponse {
-        val token = accessToken(endpoint.scope)
+        val token = accessToken(endpoint)
+        check(token.isNotBlank()) { "Empty access token from Texas" }
         val response =
             http.request(endpoint.url + path) {
                 this.method = method
