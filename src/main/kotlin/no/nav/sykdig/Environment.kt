@@ -22,7 +22,6 @@ class Environment(private val values: Map<String, String> = System.getenv()) {
         )
     }
 
-    val applicationPort = values["APPLICATION_PORT"]?.toInt() ?: 8080
     val appName = required("NAIS_APP_NAME")
     val namespace = required("NAIS_NAMESPACE")
     val cluster = required("NAIS_CLUSTER_NAME")

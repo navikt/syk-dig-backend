@@ -3,6 +3,8 @@ package no.nav.sykdig
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.config.ApplicationConfig
+import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.testing.testApplication
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -57,7 +59,8 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                     it.send(ProducerRecord(SYK_DIG_OPPGAVE_TOPIC, id, record)).get()
                 }
                 testApplication {
-                    application { module(env) }
+                    environment { config = ApplicationConfig("application.conf") }
+                    application.dependencies { provide<Environment> { env } }
                     startApplication()
                     withTimeout(30_000) {
                         while (oppgaveRepository.getOppgave("42") == null) delay(100)

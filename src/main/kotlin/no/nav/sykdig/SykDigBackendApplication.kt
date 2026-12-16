@@ -2,9 +2,7 @@ package no.nav.sykdig
 
 import com.auth0.jwk.JwkProviderBuilder
 import io.ktor.server.application.Application
-import io.ktor.server.engine.connector
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.netty.Netty
+import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.resolve
 import io.micrometer.prometheusmetrics.PrometheusConfig
@@ -43,30 +41,20 @@ import no.nav.sykdig.utenlandsk.poststed.PoststedCronJob
 import no.nav.sykdig.utenlandsk.poststed.api.AdresseDataFetchers
 import no.nav.sykdig.utenlandsk.services.*
 
-fun main() {
-    val env = Environment()
-    embeddedServer(
-            Netty,
-            configure = {
-                connector { port = env.applicationPort }
-                shutdownGracePeriod = 10_000
-                shutdownTimeout = 20_000
-            },
-        ) {
-            module(env)
-        }
-        .start(wait = true)
-}
-
-fun Application.module(env: Environment) {
-    configureDependencies(env)
+fun Application.module() {
+    configureDependencies()
     configureHttpClients()
+    val db = configureDatabase()
     configureServices()
 
-    val db: Database by dependencies
-    db.flyway.migrate()
     val poststedJob: PoststedCronJob by dependencies
     val jobs = configureKafkaModule() + launch(Dispatchers.IO) { poststedJob.schedule() }
+    monitor.subscribe(ApplicationStopPreparing) { jobs.forEach { it.cancel() } }
+    configureApi { jobs.all { it.isActive } && db.isHealthy() }
+}
+
+private fun Application.configureApi(healthy: suspend () -> Boolean) {
+    val env: Environment by dependencies
     val registry: PrometheusMeterRegistry by dependencies
     val api: GraphQLApi by dependencies
     val security: OppgaveSecurityService by dependencies
@@ -79,22 +67,14 @@ fun Application.module(env: Environment) {
             .rateLimited(10, 1, TimeUnit.MINUTES)
             .build()
 
-    configureServer(
-        jwks,
-        env.jwtIssuer,
-        env.azureAppClientId,
-        registry,
-        api,
-        healthy = { jobs.all { it.isActive } && db.isHealthy() },
-    ) {
+    configureServer(jwks, env.jwtIssuer, env.azureAppClientId, registry, api, healthy) {
         documentRoutes(security, nasjonal, sykDig, saf)
     }
 }
 
-private fun Application.configureDependencies(env: Environment) {
+private fun Application.configureDependencies() {
     dependencies {
-        provide<Environment> { env }
-        provide<Database> { Database(env.databaseUrl, env.databaseUsername, env.databasePassword) }
+        provide<Environment> { Environment() }
         provide<PrometheusMeterRegistry> {
             PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         } cleanup { it.close() }
@@ -102,14 +82,24 @@ private fun Application.configureDependencies(env: Environment) {
     }
 }
 
-private fun Application.configureServices() {
+private fun Application.configureDatabase(): Database {
     val env: Environment by dependencies
     dependencies {
+        provide<Database> { Database(env.databaseUrl, env.databaseUsername, env.databasePassword) }
         provide(OppgaveRepository::class)
         provide(JournalpostSykmeldingRepository::class)
         provide(PoststedRepository::class)
         provide(NasjonalOppgaveRepository::class)
         provide(NasjonalSykmeldingRepository::class)
+    }
+    val db: Database by dependencies
+    db.flyway.migrate()
+    return db
+}
+
+private fun Application.configureServices() {
+    val env: Environment by dependencies
+    dependencies {
         provide(NasjonalDbService::class)
         provide(PersonService::class)
         provide(GosysService::class)

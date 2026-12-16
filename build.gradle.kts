@@ -15,7 +15,7 @@ java.sourceCompatibility = JavaVersion.VERSION_25
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
 
 application {
-    mainClass.set("no.nav.sykdig.SykDigBackendApplicationKt")
+    mainClass.set("io.ktor.server.netty.EngineMain")
 }
 
 configurations.implementation {
