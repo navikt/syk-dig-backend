@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 
@@ -48,7 +49,7 @@ class AivenKafkaConfig(
         )
 
     fun consumer(groupId: String, autoOffsetReset: String) =
-        KafkaConsumer<String, String>(
+        KafkaConsumer<String, ByteArray?>(
             common +
                 mapOf(
                     ConsumerConfig.GROUP_ID_CONFIG to groupId,
@@ -56,7 +57,7 @@ class AivenKafkaConfig(
                     ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
                     ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG to StringDeserializer::class.java,
                     ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG to
-                        StringDeserializer::class.java,
+                        ByteArrayDeserializer::class.java,
                     ConsumerConfig.MAX_POLL_RECORDS_CONFIG to 1,
                     ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG to 15 * 60_000,
                     ConsumerConfig.CONNECTIONS_MAX_IDLE_MS_CONFIG to 16 * 60_000L,

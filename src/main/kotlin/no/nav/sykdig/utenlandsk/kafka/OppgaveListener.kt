@@ -1,15 +1,11 @@
 package no.nav.sykdig.utenlandsk.kafka
 
-import no.nav.sykdig.shared.applog
-import no.nav.sykdig.shared.jsonMapper
-import org.apache.kafka.clients.consumer.ConsumerRecord
-import tools.jackson.module.kotlin.readValue
+import no.nav.tsm.ktor.logger
 
-class OppgaveListener(val mottaOppgaverFraKafka: MottaOppgaverFraKafka) {
-    val logger = applog()
+class OppgaveListener(private val mottaOppgaverFraKafka: MottaOppgaverFraKafka) {
+    private val log = logger()
 
-    suspend fun listen(cr: ConsumerRecord<String, String>) {
-        val oppgaveRecord: OppgaveKafkaAivenRecord = jsonMapper.readValue(cr.value())
+    suspend fun onRecord(oppgaveRecord: OppgaveKafkaAivenRecord) {
         try {
             val isOppgaveOpprettet =
                 oppgaveRecord.hendelse.hendelsestype == Hendelsestype.OPPGAVE_OPPRETTET
@@ -32,7 +28,7 @@ class OppgaveListener(val mottaOppgaverFraKafka: MottaOppgaverFraKafka) {
                 mottaOppgaverFraKafka.behandleOppgave(oppgaveRecord)
             }
         } catch (e: Exception) {
-            logger.error(
+            log.error(
                 "Feil ved oppretting av oppgave med oppgaveId: ${oppgaveRecord.oppgave.oppgaveId}",
                 e,
             )

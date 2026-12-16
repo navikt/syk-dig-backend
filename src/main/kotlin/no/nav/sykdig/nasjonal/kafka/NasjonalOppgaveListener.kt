@@ -3,30 +3,25 @@ package no.nav.sykdig.nasjonal.kafka
 import no.nav.sykdig.nasjonal.models.PapirSmRegistering
 import no.nav.sykdig.nasjonal.services.NasjonalDbService
 import no.nav.sykdig.nasjonal.services.NasjonalOppgaveService
-import no.nav.sykdig.shared.applog
-import no.nav.sykdig.shared.jsonMapper
-import org.apache.kafka.clients.consumer.ConsumerRecord
-import tools.jackson.module.kotlin.readValue
+import no.nav.tsm.ktor.logger
 
 class NasjonalOppgaveListener(
-    val nasjonalOppgaveService: NasjonalOppgaveService,
-    val nasjonalDbService: NasjonalDbService,
+    private val nasjonalOppgaveService: NasjonalOppgaveService,
+    private val nasjonalDbService: NasjonalDbService,
 ) {
-    val logger = applog()
+    private val log = logger()
 
-    suspend fun listen(cr: ConsumerRecord<String, String>) {
-        logger.info("Processing record with key: ${cr.key()}")
-        if (cr.value() == null) {
-            logger.info("Mottatt tombstone for sykmelding med id ${cr.key()}")
-            val deletedSykmeldingRows = nasjonalDbService.deleteSykmelding(cr.key())
-            val deletedOppgaveRows = nasjonalDbService.deleteOppgave(cr.key())
-            if (deletedSykmeldingRows > 0 && deletedOppgaveRows > 0) {
-                logger.info("Slettet sykmelding med id ${cr.key()} og tilhørende historikk")
-            }
-            return
-        }
-        val oppgaveRecord: PapirSmRegistering = jsonMapper.readValue(cr.value())
-        logger.info("behandler sykmelding med sykmeldingId: ${oppgaveRecord.sykmeldingId}")
+    suspend fun onRecord(oppgaveRecord: PapirSmRegistering) {
+        log.info("behandler sykmelding med sykmeldingId: ${oppgaveRecord.sykmeldingId}")
         nasjonalOppgaveService.behandleNasjonalOppgaveFraKafka(oppgaveRecord)
+    }
+
+    suspend fun onTombstone(sykmeldingId: String) {
+        log.info("Mottatt tombstone for sykmelding med id $sykmeldingId")
+        val deletedSykmeldingRows = nasjonalDbService.deleteSykmelding(sykmeldingId)
+        val deletedOppgaveRows = nasjonalDbService.deleteOppgave(sykmeldingId)
+        if (deletedSykmeldingRows > 0 && deletedOppgaveRows > 0) {
+            log.info("Slettet sykmelding med id $sykmeldingId og tilhørende historikk")
+        }
     }
 }
