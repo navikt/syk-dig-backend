@@ -1,5 +1,7 @@
 package no.nav.sykdig.pdl.client.graphql
 
+import no.nav.tsm.ktor.core.SimpleNavn
+
 const val PDL_QUERY =
     """
     query(${"$"}ident: ID!){
@@ -85,7 +87,7 @@ data class PdlIdent(val ident: String, val gruppe: String)
 
 data class PdlPerson(
     val bostedsadresse: List<PdlBostedsadresse>,
-    val navn: List<PdlNavn>,
+    val navn: List<SimpleNavn>,
     val foedselsdato: List<Foedsel>?,
     val oppholdsadresse: List<PdlOppholdsadresse>,
 )
@@ -139,5 +141,3 @@ data class PdlUtenlandskAdresse(
     val regionDistriktOmraade: String?,
     val landkode: String,
 )
-
-data class PdlNavn(val fornavn: String, val mellomnavn: String?, val etternavn: String)

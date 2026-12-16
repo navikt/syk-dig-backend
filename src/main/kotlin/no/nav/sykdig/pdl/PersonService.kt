@@ -23,12 +23,7 @@ class PersonService(private val pdlClient: PdlClient) {
                 ?: throw RuntimeException("Fant ikke fnr for person i PDL")
         return Person(
             fnr = fnr,
-            navn =
-                Navn(
-                    fornavn = navn.fornavn,
-                    mellomnavn = navn.mellomnavn,
-                    etternavn = navn.etternavn,
-                ),
+            navn = navn,
             fodselsdato =
                 pdlResponse.hentPerson.foedselsdato?.first()?.foedselsdato?.let {
                     LocalDate.parse(it)

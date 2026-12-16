@@ -1,6 +1,7 @@
 package no.nav.sykdig.pdl
 
 import java.time.LocalDate
+import no.nav.tsm.ktor.core.SimpleNavn
 
 data class Person(
     val fnr: String,
@@ -11,7 +12,7 @@ data class Person(
     val fodselsdato: LocalDate?,
 )
 
-data class Navn(val fornavn: String, val mellomnavn: String?, val etternavn: String)
+typealias Navn = SimpleNavn
 
 data class Bostedsadresse(
     val coAdressenavn: String?,
@@ -56,13 +57,8 @@ data class UtenlandskAdresse(
 
 data class UkjentBosted(val bostedskommune: String? = null)
 
-fun Navn.toFormattedNameString(): String {
-    return if (mellomnavn.isNullOrEmpty()) {
-        capitalizeFirstLetter("$fornavn $etternavn")
-    } else {
-        capitalizeFirstLetter("$fornavn $mellomnavn $etternavn")
-    }
-}
+fun Navn.toFormattedNameString(): String =
+    capitalizeFirstLetter(if (mellomnavn == "") "$fornavn $etternavn" else displayName())
 
 private fun capitalizeFirstLetter(string: String): String {
     return string

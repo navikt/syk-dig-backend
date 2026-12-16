@@ -10,6 +10,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import no.nav.sykdig.ServiceEndpoint
+import no.nav.sykdig.pdl.PersonService
+import no.nav.sykdig.pdl.toFormattedNameString
 import no.nav.sykdig.shared.config.DownstreamClient
 import no.nav.sykdig.shared.config.configureHttpClient
 import no.nav.sykdig.shared.jsonMapper
@@ -44,6 +46,9 @@ class PdlClientTest {
                 val pdl = PdlClient(DownstreamClient(client, endpoint) { "pdl-token" })
                 val pdlResponse = pdl.getPerson("ident", "callId")
                 assertEquals("UKONTROVERSIELL", pdlResponse.hentPerson?.navn?.first()?.fornavn)
+                val person = PersonService(pdl).mapPdlResponseTilPerson("ident", pdlResponse)
+                assertEquals("Ukontroversiell Dans", person.navn.toFormattedNameString())
+                assertEquals("7030", person.bostedsadresse?.vegadresse?.postnummer)
             }
     }
 }
