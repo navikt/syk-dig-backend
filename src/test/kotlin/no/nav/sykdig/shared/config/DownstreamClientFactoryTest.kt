@@ -1,10 +1,12 @@
 package no.nav.sykdig.shared.config
 
+import io.ktor.callid.KtorCallIdContextElement
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondOk
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.request.header
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -90,6 +92,34 @@ class DownstreamClientFactoryTest {
                     safObo.assertToken("api://dev-fss.team.saf/.default:$id")
                     oppgaveObo.assertToken("api://prod-fss.team.oppgave/.default:$id")
                     safM2m.assertToken("api://dev-fss.team.saf/.default:app")
+                }
+            }
+        }
+
+    @Test
+    fun `call ID propagation skips Texas and preserves explicit downstream correlation IDs`() =
+        testApplication {
+            val engine = MockEngine { request ->
+                if (request.url.toString() != exchange) return@MockEngine respondOk()
+                assertNull(request.headers["Nav-CallId"])
+                respond(
+                    """{"access_token":"exchanged","expires_in":3600}""",
+                    headers =
+                        headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            }
+            val client = clients(engine).obo(saf)
+            val user = RequestUser("user", "ident", emptySet(), "user")
+            withContext(user + KtorCallIdContextElement("request-id")) {
+                val request = client.request(HttpMethod.Get).call.request
+                assertEquals(listOf("request-id"), request.headers.getAll("Nav-CallId"))
+                for (name in listOf("Nav-Callid", "Nav-Call-Id", "X-Correlation-ID", "requestId")) {
+                    val explicit = client.request(HttpMethod.Get) { header(name, "explicit") }
+                    val headers = explicit.call.request.headers
+                    assertEquals(listOf("explicit"), headers.getAll(name))
+                    if (!name.equals("Nav-CallId", ignoreCase = true)) {
+                        assertNull(headers["Nav-CallId"])
+                    }
                 }
             }
         }

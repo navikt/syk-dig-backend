@@ -5,14 +5,17 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.callid.CallId
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -44,6 +47,8 @@ import no.nav.tsm.ktor.logger
 import tools.jackson.databind.JsonNode
 
 internal const val RETRY_HTTP_CLIENT = "RetryHttpClient"
+private val correlationHeaders =
+    listOf("Nav-CallId", "Nav-Call-Id", "X-Correlation-ID", "requestId")
 
 fun Application.configureHttpClients() {
     val env: Environment by dependencies
@@ -84,6 +89,16 @@ fun Application.configureHttpClients() {
 }
 
 fun HttpClientConfig<*>.configureHttpClient() {
+    install(CallId) {
+        intercept { request, callId ->
+            if (
+                HttpHeaders.Authorization in request.headers &&
+                    correlationHeaders.none { it in request.headers }
+            ) {
+                request.header("Nav-CallId", callId)
+            }
+        }
+    }
     install(ContentNegotiation) { jackson {} }
     install(HttpRequestRetry) {
         retryIf(3) { request, response ->

@@ -4,6 +4,7 @@ import com.auth0.jwk.Jwk
 import com.auth0.jwk.JwkProvider
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.callid.KtorCallIdContextElement
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -12,6 +13,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.plugins.di.dependencies
@@ -32,6 +34,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.yield
 import no.nav.sykdig.dokarkiv.api.documentRoutes
 import no.nav.sykdig.generated.types.Navn
@@ -48,6 +51,7 @@ import no.nav.sykdig.utenlandsk.services.SykDigOppgaveService
 import no.nav.sykdig.utenlandsk.services.createDigitalseringsoppgaveDbModel
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import org.junit.jupiter.api.Test
+import org.slf4j.MDC
 
 internal fun testEntraConfig() =
     EntraAuthConfig().apply {
@@ -102,14 +106,21 @@ class ServerTest {
         }
 
     @Test
-    fun `GraphQL isolates verified identity and patient header across concurrent operations`() =
+    fun `GraphQL isolates verified identity, call ID and patient header across concurrent operations`() =
         testApplication {
             server()
+            val trace = "00-11111111111111111111111111111111-2222222222222222-01"
             coEvery { fetcher.getPasientNavn(any()) } coAnswers
                 {
                     yield()
                     val user = currentUser()
                     assertTrue(user.groups.isEmpty())
+                    val expectedId = if (user.navIdent == "first") trace else "request-second"
+                    assertEquals(
+                        expectedId,
+                        currentCoroutineContext()[KtorCallIdContextElement]?.callId,
+                    )
+                    assertEquals(expectedId, MDC.get("x_request_id"))
                     Navn(
                         fornavn = user.navIdent,
                         mellomnavn = user.username,
@@ -123,6 +134,11 @@ class ServerTest {
                             val result =
                                 client.post("/api/graphql") {
                                     bearerAuth(token(id))
+                                    header(
+                                        "Traceparent",
+                                        if (id == "first") trace else "x".repeat(129),
+                                    )
+                                    header(HttpHeaders.XRequestId, "request-$id")
                                     header("X-Pasient-Fnr", "patient-$id")
                                     contentType(ContentType.Application.Json)
                                     setBody(

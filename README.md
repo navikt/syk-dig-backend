@@ -42,14 +42,21 @@ or  on windows
 The executable JAR is `build/libs/app.jar`. Run it with `java -jar build/libs/app.jar`
 or use `./gradlew run`. Netty's `EngineMain` loads [application.conf](src/main/resources/application.conf)
 and listens on port 8080 by default (`APPLICATION_PORT`).
-It uses the database, Kafka, Entra ID, Texas, leader election and downstream service
+It uses the database, Kafka, Texas, leader election and downstream service
 environment variables defined in [Environment.kt](src/main/kotlin/no/nav/sykdig/Environment.kt).
 NAIS supplies these in deployment; integration tests use Testcontainers.
+
+TSM's `EntraAuthConfig` reads `AZURE_OPENID_CONFIG_ISSUER`, `AZURE_OPENID_CONFIG_JWKS_URI`
+and `AZURE_APP_CLIENT_ID`. The JWT verifier requires `preferred_username` and `NAVident`.
+Missing groups grant no group-based access.
 
 The TSM Ktor Texas client requests application tokens from `NAIS_TOKEN_ENDPOINT`.
 Delegated calls use `NAIS_TOKEN_EXCHANGE_ENDPOINT` with the authenticated user's token.
 Texas handles caching. Downstream targets use `cluster.namespace.application`, including
 the target cluster for calls from GCP to FSS.
+
+Ktor uses `Traceparent` or `X-Request-Id` for the log field `x_request_id` and forwards
+it as `Nav-CallId` on authenticated downstream requests without an explicit correlation ID.
 
 Kafka consumers use TSM's typed `onRecord` handlers. The application keeps its own
 polling loop to preserve each group's `none` or `latest` offset reset policy and
