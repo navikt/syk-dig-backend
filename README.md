@@ -43,7 +43,7 @@ The executable JAR is `build/libs/app.jar`. Run it with `java -jar build/libs/ap
 or use `./gradlew run`. Netty's `EngineMain` loads [application.conf](src/main/resources/application.conf)
 and listens on port 8080 by default (`APPLICATION_PORT`).
 It uses the database, Kafka, Texas, leader election and downstream service
-environment variables defined in [Environment.kt](src/main/kotlin/no/nav/sykdig/Environment.kt).
+environment variables defined in [Environment.kt](src/main/kotlin/no/nav/tsm/core/Environment.kt).
 NAIS supplies these in deployment; integration tests use Testcontainers.
 
 TSM's `EntraAuthConfig` reads `AZURE_OPENID_CONFIG_ISSUER`, `AZURE_OPENID_CONFIG_JWKS_URI`
