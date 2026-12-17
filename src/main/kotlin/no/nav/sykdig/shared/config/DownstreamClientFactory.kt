@@ -7,21 +7,26 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.server.plugins.di.annotations.Named
+import no.nav.sykdig.Environment
 import no.nav.sykdig.ServiceEndpoint
 import no.nav.tsm.ktor.auth.texas.Texas
+import no.nav.tsm.ktor.auth.texas.TexasToken
 
-class EntraTokens(
+internal class DownstreamClientFactory(
+    @Named(RETRY_HTTP_CLIENT) private val http: HttpClient,
     private val texas: Texas,
-    private val http: HttpClient,
-    private val exchangeEndpoint: String,
+    private val environment: Environment,
 ) {
-    suspend fun application(endpoint: ServiceEndpoint): String =
-        texas.entraIdToken(endpoint.namespace, endpoint.app, endpoint.cluster).token
+    fun m2m(endpoint: ServiceEndpoint) =
+        DownstreamClient(http, endpoint) { texas.entraIdToken(it.namespace, it.app, it.cluster) }
 
-    suspend fun onBehalfOf(endpoint: ServiceEndpoint): String {
+    fun obo(endpoint: ServiceEndpoint) = DownstreamClient(http, endpoint, ::onBehalfOf)
+
+    private suspend fun onBehalfOf(endpoint: ServiceEndpoint): TexasToken {
         val userToken = currentUser().token
         val response =
-            http.post(exchangeEndpoint) {
+            http.post(environment.tokenExchangeEndpoint) {
                 contentType(ContentType.Application.Json)
                 setBody(
                     mapOf(
@@ -36,7 +41,7 @@ class EntraTokens(
         check(result.access_token.isNotBlank() && result.expires_in > 0) {
             "Invalid Texas token response"
         }
-        return result.access_token
+        return TexasToken(result.access_token)
     }
 
     private class TokenResponse(val access_token: String, val expires_in: Long)
