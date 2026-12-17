@@ -1,0 +1,17 @@
+package no.nav.tsm.modules.nasjonal.domain
+
+enum class WhitelistedRuleHit {
+    INNTIL_8_DAGER,
+    MINDRE_ENN_1_MAANED,
+    MINDRE_ENN_1_MAANED_MED_BEGRUNNELSE,
+    OVER_1_MND,
+    OVER_1_MND_MED_BEGRUNNELSE,
+    OVER_1_MND_SPESIALISTHELSETJENESTEN,
+    FREMDATERT,
+    PASIENTEN_HAR_KODE_6,
+}
+
+enum class RuleHitCustomError {
+    BEHANDLER_MANGLER_AUTORISASJON_I_HPR,
+    BEHANDLER_SUSPENDERT,
+}
