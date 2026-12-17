@@ -12,15 +12,20 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import no.nav.sykdig.nasjonal.util.testDataPapirManuellOppgave
 import no.nav.sykdig.shared.config.kafka.SYK_DIG_OPPGAVE_TOPIC
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.utenlandsk.kafka.DigitaliseringsoppgaveScanning
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
+import no.nav.tsm.ktor.kafka.test.send
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
+import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.serialization.ByteArraySerializer
+import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.Test
 import org.testcontainers.kafka.ConfluentKafkaContainer
 
@@ -42,7 +47,8 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                     "syk-dig-oppgavelytter-consumer" to env.oppgaveTopic,
                     "syk-dig-backend-consumer" to SYK_DIG_OPPGAVE_TOPIC,
                 )
-            Admin.create(mapOf("bootstrap.servers" to kafka.bootstrapServers)).use { admin ->
+            val kafkaConfig = mapOf("bootstrap.servers" to kafka.bootstrapServers)
+            Admin.create(kafkaConfig).use { admin ->
                 admin.createTopics(groups.values.map { NewTopic(it, 1, 1) }).all().get()
                 groups.forEach { (group, topic) ->
                     admin
@@ -65,9 +71,18 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                         provide<Environment> { env }
                         provide<EntraAuthConfig> { testEntraConfig() }
                     }
+                    val task = nasjonalDbService.saveOppgave(testDataPapirManuellOppgave(123))
+                    KafkaProducer(kafkaConfig, StringSerializer(), ByteArraySerializer()).use {
+                        it.send(env.smregTopic, task.sykmeldingId, null)
+                    }
                     startApplication()
                     withTimeout(30_000) {
                         while (oppgaveRepository.getOppgave("42") == null) delay(100)
+                        while (
+                            nasjonalOppgaveRepository.findBySykmeldingId(task.sykmeldingId) != null
+                        ) {
+                            delay(100)
+                        }
                     }
                     assertEquals(id, oppgaveRepository.getOppgave("42")?.sykmeldingId.toString())
                     val health = client.get("/internal/health")
@@ -81,15 +96,16 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                     val schema = jsonMapper.readTree(client.get("/schema.json").bodyAsText())
                     assertEquals("Query", schema.at("/data/__schema/queryType/name").asString())
                 }
-                val offsets =
-                    admin
-                        .listConsumerGroupOffsets("syk-dig-backend-consumer")
-                        .partitionsToOffsetAndMetadata()
-                        .get()
-                assertEquals(
-                    1L,
-                    offsets.getValue(TopicPartition(SYK_DIG_OPPGAVE_TOPIC, 0)).offset(),
-                )
+                groups.forEach { (group, topic) ->
+                    val offsets =
+                        admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get()
+                    val expected = if (topic == env.oppgaveTopic) 0L else 1L
+                    assertEquals(
+                        expected,
+                        offsets.getValue(TopicPartition(topic, 0)).offset(),
+                        group,
+                    )
+                }
             }
         }
     }

@@ -85,6 +85,7 @@ dependencies {
 
     testImplementation(ktorLibs.server.testHost)
     testImplementation(ktorLibs.client.mock)
+    testImplementation(tsmKtorLibs.kafka.test)
     testImplementation("org.testcontainers:testcontainers:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-postgresql:$testContainersVersion")
     testImplementation("org.testcontainers:testcontainers-kafka:$testContainersVersion")
