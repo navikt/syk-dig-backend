@@ -42,7 +42,6 @@ fun Application.configureServer(
         callIdMdc("x_request_id")
         format { "${it.request.httpMethod.value} ${it.response.status()}" }
     }
-    setupAuth()
     install(ContentNegotiation) { jackson {} }
     install(DefaultHeaders) {
         header("X-Frame-Options", "SAMEORIGIN")

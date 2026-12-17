@@ -31,7 +31,7 @@ class RequestUser(
     companion object Key : CoroutineContext.Key<RequestUser>
 }
 
-fun Application.setupAuth() {
+fun Application.configureAuthentication() {
     dependencies {
         provide(EntraAuthConfig::class)
         provide<JwkProvider> {
@@ -46,7 +46,9 @@ fun Application.setupAuth() {
     val jwkProvider: JwkProvider by dependencies
     val issuer = entra.issuer
     val audience = entra.audience
-    require(issuer.isNotBlank() && audience.isNotBlank()) { "Missing Entra issuer or audience" }
+    require(issuer.isNotBlank() && audience.isNotBlank() && entra.jwksUri.isNotBlank()) {
+        "Entra issuer, audience and JWKS URI are required"
+    }
 
     install(Authentication) {
         jwt("jwt") {

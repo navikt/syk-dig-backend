@@ -23,6 +23,7 @@ import no.nav.sykdig.saf.SafClient
 import no.nav.sykdig.saf.SafJournalpostService
 import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.config.GraphQLApi
+import no.nav.sykdig.shared.config.configureAuthentication
 import no.nav.sykdig.shared.config.configureHttpClients
 import no.nav.sykdig.shared.config.configureServer
 import no.nav.sykdig.shared.config.kafka.configureKafkaModule
@@ -39,6 +40,7 @@ import no.nav.sykdig.utenlandsk.services.*
 
 fun Application.module() {
     configureDependencies()
+    configureAuthentication()
     configureHttpClients()
     val db = configureDatabase()
     configureServices()

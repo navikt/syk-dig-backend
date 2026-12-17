@@ -30,6 +30,7 @@ import java.security.interfaces.RSAPublicKey
 import java.time.Instant
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,7 +43,9 @@ import no.nav.sykdig.nasjonal.api.NasjonalOppgaveDataFetcher
 import no.nav.sykdig.nasjonal.services.NasjonalOppgaveService
 import no.nav.sykdig.saf.PdfLoadingState
 import no.nav.sykdig.saf.SafClient
+import no.nav.sykdig.shared.Database
 import no.nav.sykdig.shared.config.GraphQLApi
+import no.nav.sykdig.shared.config.configureAuthentication
 import no.nav.sykdig.shared.config.configureServer
 import no.nav.sykdig.shared.config.currentUser
 import no.nav.sykdig.shared.jsonMapper
@@ -73,12 +76,31 @@ class ServerTest {
                 provide<EntraAuthConfig> { testEntraConfig() }
                 provide<JwkProvider> { jwks }
             }
+            configureAuthentication()
             val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
             val api = GraphQLApi(mockk(), fetcher, mockk(), mockk(), mockk())
             configureServer(registry, api, { true }) {
                 documentRoutes(security, nasjonal, sykDig, saf)
             }
         }
+    }
+
+    @Test
+    fun `incomplete Entra configuration stops startup before database migrations`() {
+        val failure =
+            assertFailsWith<IllegalArgumentException> {
+                testApplication {
+                    application {
+                        dependencies {
+                            provide<EntraAuthConfig> { testEntraConfig().apply { jwksUri = " " } }
+                            provide<Database> { error("Database opened before authentication") }
+                        }
+                        module()
+                    }
+                    startApplication()
+                }
+            }
+        assertTrue(failure.message.orEmpty().contains("Entra"))
     }
 
     @Test
