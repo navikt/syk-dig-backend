@@ -9,7 +9,9 @@ fun Application.configureGosysModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<OppgaveClient> { OppgaveClient(clients.obo(env.oppgave), clients.m2m(env.oppgave)) }
+        provide<OppgaveClient> {
+            OppgaveClient(clients.obo(env.external.oppgave), clients.m2m(env.external.oppgave))
+        }
         provide(GosysService::class)
     }
 }

@@ -40,8 +40,8 @@ import no.nav.tsm.core.Environment
 import no.nav.tsm.core.auth.currentUser
 import no.nav.tsm.core.db.Database
 import no.nav.tsm.core.http.DownstreamClientFactory
+import no.nav.tsm.core.initializeEnvironment
 import no.nav.tsm.core.utils.jsonMapper
-import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import no.nav.tsm.modules.dokarkiv.DocumentService
 import no.nav.tsm.modules.dokarkiv.configureDokarkivModule
 import no.nav.tsm.modules.graphql.configureGraphQLModule
@@ -56,15 +56,9 @@ import no.nav.tsm.modules.utenlandsk.poststed.api.AdresseDataFetchers
 import no.nav.tsm.modules.utenlandsk.services.SykDigOppgaveService
 import no.nav.tsm.modules.utenlandsk.services.createDigitalseringsoppgaveDbModel
 import no.nav.tsm.plugins.*
+import no.nav.tsm.utils.testApplicationConfig
 import org.junit.jupiter.api.Test
 import org.slf4j.MDC
-
-internal fun testEntraConfig() =
-    EntraAuthConfig().apply {
-        issuer = "issuer"
-        audience = "syk-dig-backend"
-        jwksUri = "https://issuer.invalid/keys"
-    }
 
 class ServerTest {
     private val security = mockk<OppgaveSecurityService>()
@@ -76,9 +70,8 @@ class ServerTest {
     private fun ApplicationTestBuilder.server(healthy: Boolean = true) {
         application {
             dependencies {
-                provide<Environment> { mockk() }
+                provide<Environment> { initializeEnvironment(testApplicationConfig()) }
                 provide<DownstreamClientFactory> { mockk() }
-                provide<EntraAuthConfig> { testEntraConfig() }
                 provide<JwkProvider> { jwks }
                 provide<OppgaveSecurityService> { security }
                 provide<NasjonalOppgaveService> { nasjonal }
@@ -113,12 +106,11 @@ class ServerTest {
         val failure =
             assertFailsWith<IllegalArgumentException> {
                 testApplication {
-                    application {
-                        dependencies {
-                            provide<EntraAuthConfig> { testEntraConfig().apply { jwksUri = " " } }
-                            provide<Database> { error("Database opened before authentication") }
-                        }
-                        module()
+                    environment {
+                        config = testApplicationConfig { put("AZURE_OPENID_CONFIG_JWKS_URI", " ") }
+                    }
+                    application.dependencies {
+                        provide<Database> { error("Database opened before authentication") }
                     }
                     startApplication()
                 }

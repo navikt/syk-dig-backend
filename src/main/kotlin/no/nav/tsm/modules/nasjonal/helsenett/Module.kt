@@ -11,8 +11,8 @@ internal fun Application.configureHelsenettModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<HelsenettClient> { HelsenettClient(clients.m2m(env.helsenett)) }
-        provide<SmtssClient> { SmtssClient(clients.m2m(env.smtss)) }
+        provide<HelsenettClient> { HelsenettClient(clients.m2m(env.external.helsenett)) }
+        provide<SmtssClient> { SmtssClient(clients.m2m(env.external.smtss)) }
         provide(SykmelderService::class)
     }
 }

@@ -29,7 +29,7 @@ internal fun Application.configureUtenlandskDependencies() {
         provide(UtenlandskOppgaveDataFetcher::class)
         provide(JournalpostDataFetcher::class)
         provide<MottaOppgaverFraKafka> {
-            MottaOppgaverFraKafka(env.cluster, resolve(), resolve(), resolve(), resolve())
+            MottaOppgaverFraKafka(env.runtime.cluster, resolve(), resolve(), resolve(), resolve())
         }
         provide(OppgaveListener::class)
     }

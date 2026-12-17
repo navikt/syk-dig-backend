@@ -37,7 +37,7 @@ private fun Application.startKafkaConsumers(): List<Job> {
             autoOffsetReset = "none",
             topic =
                 onRecord<PapirSmRegistering>(
-                    name = env.smregTopic,
+                    name = env.topics.smreg,
                     onRecord = nasjonal::onRecord,
                     onTombstone = { nasjonal.onTombstone(it.key) },
                 ),
@@ -48,7 +48,7 @@ private fun Application.startKafkaConsumers(): List<Job> {
             autoOffsetReset = "none",
             topic =
                 onRecord<OppgaveKafkaAivenRecord>(
-                    name = env.oppgaveTopic,
+                    name = env.topics.oppgave,
                     onRecord = oppgave::onRecord,
                     onTombstone = { error("Unexpected tombstone on ${it.topic}") },
                 ),

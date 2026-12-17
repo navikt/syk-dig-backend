@@ -10,7 +10,7 @@ fun Application.configurePdlModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<PdlClient> { PdlClient(clients.m2m(env.pdl)) }
+        provide<PdlClient> { PdlClient(clients.m2m(env.external.pdl)) }
         provide(PersonService::class)
     }
 }

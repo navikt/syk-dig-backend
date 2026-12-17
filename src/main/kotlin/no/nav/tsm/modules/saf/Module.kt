@@ -9,9 +9,12 @@ fun Application.configureSafModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<SafClient> { SafClient(clients.obo(env.saf)) }
+        provide<SafClient> { SafClient(clients.obo(env.external.saf)) }
         provide<SafJournalpostGraphQlClient> {
-            SafJournalpostGraphQlClient(clients.obo(env.saf), clients.m2m(env.saf))
+            SafJournalpostGraphQlClient(
+                clients.obo(env.external.saf),
+                clients.m2m(env.external.saf),
+            )
         }
         provide(SafJournalpostService::class)
     }

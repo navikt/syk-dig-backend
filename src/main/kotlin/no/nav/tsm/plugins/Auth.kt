@@ -13,6 +13,7 @@ import io.ktor.server.plugins.di.resolve
 import java.net.URI
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import no.nav.tsm.core.Environment
 import no.nav.tsm.core.auth.RequestUser
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 
@@ -20,7 +21,7 @@ internal const val JWT_AUTH = "jwt"
 
 fun Application.configureAuthentication() {
     dependencies {
-        provide(EntraAuthConfig::class)
+        provide<EntraAuthConfig> { resolve<Environment>().entra }
         provide<JwkProvider> {
             val entra = resolve<EntraAuthConfig>()
             JwkProviderBuilder(URI.create(entra.jwksUri).toURL())

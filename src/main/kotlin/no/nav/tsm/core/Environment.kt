@@ -1,67 +1,131 @@
 package no.nav.tsm.core
 
+import io.ktor.server.config.ApplicationConfig
 import no.nav.tsm.core.kafka.AivenKafkaConfig
+import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import no.nav.tsm.ktor.auth.texas.TexasConfiguration
 import no.nav.tsm.ktor.auth.texas.TexasTarget
 
-class Environment(private val values: Map<String, String> = System.getenv()) {
-    private fun required(name: String) =
-        requireNotNull(values[name]?.takeIf { it.isNotBlank() }) {
-            "Missing environment variable $name"
-        }
+class RuntimeConfig(
+    val name: String,
+    val namespace: String,
+    val cluster: String,
+    val electorPath: String,
+)
 
-    private fun endpoint(name: String, target: String = "${name}_CLIENT_ID"): ServiceEndpoint {
-        val parts = required(target).split('.', limit = 3)
-        require(parts.size == 3 && parts.none(String::isBlank)) { "Invalid target in $target" }
-        val (cluster, namespace, app) = parts
-        return ServiceEndpoint(
-            required("${name}_URL").trimEnd('/'),
-            TexasTarget.entries.single { it.nais == cluster },
-            namespace,
-            app,
-        )
-    }
+class PostgresConfig(val jdbc: String, val username: String, val password: String)
 
-    val appName = required("NAIS_APP_NAME")
-    val namespace = required("NAIS_NAMESPACE")
-    val cluster = required("NAIS_CLUSTER_NAME")
-    val electorPath = required("ELECTOR_PATH")
+class KafkaTopics(val oppgave: String, val smreg: String)
 
-    val databaseUrl =
-        "jdbc:postgresql://${required("DB_HOST")}:${required("DB_PORT")}/${required("DB_DATABASE")}?reWriteBatchedInserts=true&socketTimeout=30"
-    val databaseUsername = required("DB_USERNAME")
-    val databasePassword = required("DB_PASSWORD")
+class GroupIds(val korrigering: String, val nasjonal: String, val utland: String)
 
-    val texas =
-        TexasConfiguration(
-            tokenEndpoint = required("NAIS_TOKEN_ENDPOINT"),
-            introspectionEndpoint = required("NAIS_TOKEN_INTROSPECTION_ENDPOINT"),
-        )
-    val tokenExchangeEndpoint = required("NAIS_TOKEN_EXCHANGE_ENDPOINT")
-    val korrigeringGroupId = required("SYKMELDING_KORIGERING_GROUP_ID")
-    val nasjonalGroupId = required("SYKMELDING_NASJONAL_GROUP_ID")
-    val utlandGroupId = required("SYKMELDING_UTLAND_GROUP_ID")
+class ExternalApi(
+    val saf: ServiceEndpoint,
+    val pdl: ServiceEndpoint,
+    val kodeverk: ServiceEndpoint,
+    val dokarkiv: ServiceEndpoint,
+    val oppgave: ServiceEndpoint,
+    val helsenett: ServiceEndpoint,
+    val smtss: ServiceEndpoint,
+    val syfosmregler: ServiceEndpoint,
+    val tilgangsmaskin: ServiceEndpoint,
+)
 
-    val saf = endpoint("SAF")
-    val pdl = endpoint("PDL")
-    val kodeverk = endpoint("KODEVERK")
-    val dokarkiv = endpoint("DOKARKIV")
-    val oppgave = endpoint("OPPGAVE")
-    val helsenett = endpoint("HELSENETT")
-    val smtss = endpoint("SMTSS")
-    val syfosmregler = endpoint("SYFOSMREGLER")
-    val tilgangsmaskin = endpoint("TILGANGSMASKIN", "TILGANGSMASKIN_SCOPE")
+class Environment(
+    val runtime: RuntimeConfig,
+    val postgres: PostgresConfig,
+    val kafka: AivenKafkaConfig,
+    val topics: KafkaTopics,
+    val entra: EntraAuthConfig,
+    val groups: GroupIds,
+    val texas: TexasConfiguration,
+    val tokenExchangeEndpoint: String,
+    val external: ExternalApi,
+)
 
-    val oppgaveTopic = required("OPPGAVE_TOPIC")
-    val smregTopic = required("SMREG_TOPIC")
-    val kafka =
-        AivenKafkaConfig(
-            kafkaBrokers = required("KAFKA_BROKERS"),
-            kafkaSecurityProtocol = values["KAFKA_SECURITY_PROTOCOL"] ?: "SSL",
-            kafkaTruststorePath = values.getValue("KAFKA_TRUSTSTORE_PATH"),
-            kafkaCredstorePassword = values.getValue("KAFKA_CREDSTORE_PASSWORD"),
-            kafkaKeystorePath = values.getValue("KAFKA_KEYSTORE_PATH"),
-        )
+fun initializeEnvironment(config: ApplicationConfig): Environment {
+    val host = config.required("postgres.host")
+    val port = config.required("postgres.port")
+    val database = config.required("postgres.database")
+
+    return Environment(
+        runtime =
+            RuntimeConfig(
+                name = config.required("app.name"),
+                namespace = config.required("app.namespace"),
+                cluster = config.required("app.runtime"),
+                electorPath = config.required("app.electorPath"),
+            ),
+        postgres =
+            PostgresConfig(
+                jdbc =
+                    "jdbc:postgresql://$host:$port/$database?reWriteBatchedInserts=true&socketTimeout=30",
+                username = config.required("postgres.username"),
+                password = config.required("postgres.password"),
+            ),
+        kafka =
+            AivenKafkaConfig(
+                kafkaBrokers = config.required("kafka.brokers"),
+                kafkaSecurityProtocol = config.property("kafka.securityProtocol").getString(),
+                kafkaTruststorePath = config.property("kafka.truststorePath").getString(),
+                kafkaCredstorePassword = config.property("kafka.credstorePassword").getString(),
+                kafkaKeystorePath = config.property("kafka.keystorePath").getString(),
+            ),
+        topics =
+            KafkaTopics(
+                oppgave = config.required("kafka.topics.oppgave"),
+                smreg = config.required("kafka.topics.smreg"),
+            ),
+        entra =
+            EntraAuthConfig().apply {
+                audience = config.property("auth.entra.audience").getString()
+                issuer = config.property("auth.entra.openid.issuer").getString()
+                jwksUri = config.property("auth.entra.openid.jwks").getString()
+            },
+        groups =
+            GroupIds(
+                korrigering = config.required("auth.groups.korrigering"),
+                nasjonal = config.required("auth.groups.nasjonal"),
+                utland = config.required("auth.groups.utland"),
+            ),
+        texas =
+            TexasConfiguration(
+                tokenEndpoint = config.required("external.texas.tokenEndpoint"),
+                introspectionEndpoint = config.required("external.texas.introspectionEndpoint"),
+            ),
+        tokenExchangeEndpoint = config.required("external.texas.tokenExchangeEndpoint"),
+        external =
+            ExternalApi(
+                saf = config.endpoint("saf"),
+                pdl = config.endpoint("pdl"),
+                kodeverk = config.endpoint("kodeverk"),
+                dokarkiv = config.endpoint("dokarkiv"),
+                oppgave = config.endpoint("oppgave"),
+                helsenett = config.endpoint("helsenett"),
+                smtss = config.endpoint("smtss"),
+                syfosmregler = config.endpoint("syfosmregler"),
+                tilgangsmaskin = config.endpoint("tilgangsmaskin"),
+            ),
+    )
+}
+
+private fun ApplicationConfig.required(path: String): String =
+    property(path).getString().also { require(it.isNotBlank()) { "Blank configuration: $path" } }
+
+private fun ApplicationConfig.endpoint(name: String): ServiceEndpoint {
+    val target = "external.$name.target"
+    val parts = required(target).split('.', limit = 3)
+    require(parts.size == 3 && parts.none(String::isBlank)) { "Invalid target in $target" }
+    val (cluster, namespace, app) = parts
+    return ServiceEndpoint(
+        url = required("external.$name.url").trimEnd('/'),
+        cluster =
+            requireNotNull(TexasTarget.entries.find { it.nais == cluster }) {
+                "Invalid cluster in $target"
+            },
+        namespace = namespace,
+        app = app,
+    )
 }
 
 data class ServiceEndpoint(

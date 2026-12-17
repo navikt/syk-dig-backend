@@ -11,7 +11,7 @@ fun Application.configureDokarkivModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<DokarkivClient> { DokarkivClient(clients.obo(env.dokarkiv)) }
+        provide<DokarkivClient> { DokarkivClient(clients.obo(env.external.dokarkiv)) }
         provide(DocumentService::class)
         provide(DocumentMutation::class)
     }

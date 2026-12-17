@@ -14,8 +14,10 @@ internal fun Application.configurePoststedModule() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<KodeverkClient> { KodeverkClient(clients.m2m(env.kodeverk)) }
-        provide<LeaderElection> { LeaderElection(resolve(RETRY_HTTP_CLIENT), env.electorPath) }
+        provide<KodeverkClient> { KodeverkClient(clients.m2m(env.external.kodeverk)) }
+        provide<LeaderElection> {
+            LeaderElection(resolve(RETRY_HTTP_CLIENT), env.runtime.electorPath)
+        }
         provide(PoststedRepository::class)
         provide(AdresseDataFetchers::class)
         provide(PoststedCronJob::class)

@@ -17,7 +17,7 @@ internal fun Application.configureNasjonalDependencies() {
     val env: Environment by dependencies
     val clients: DownstreamClientFactory by dependencies
     dependencies {
-        provide<NyRegelClient> { NyRegelClient(clients.m2m(env.syfosmregler)) }
+        provide<NyRegelClient> { NyRegelClient(clients.m2m(env.external.syfosmregler)) }
         provide(NasjonalOppgaveRepository::class)
         provide(NasjonalSykmeldingRepository::class)
         provide(NasjonalDbService::class)

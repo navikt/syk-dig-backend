@@ -11,7 +11,7 @@ fun Application.configureTilgangskontrollModule() {
     val clients: DownstreamClientFactory by dependencies
     dependencies {
         provide<TilgangskontrollOboClient> {
-            TilgangskontrollOboClient(clients.obo(env.tilgangsmaskin))
+            TilgangskontrollOboClient(clients.obo(env.external.tilgangsmaskin))
         }
         provide<OppgaveSecurityService> {
             OppgaveSecurityService(
@@ -20,9 +20,9 @@ fun Application.configureTilgangskontrollModule() {
                 safGraphQlClient = resolve(),
                 personService = resolve(),
                 nasjonalDbService = resolve(),
-                sykmeldingKorrigeringGroupId = env.korrigeringGroupId,
-                sykmeldingNasjonalGroupId = env.nasjonalGroupId,
-                sykmeldingUtlandGroupId = env.utlandGroupId,
+                sykmeldingKorrigeringGroupId = env.groups.korrigering,
+                sykmeldingNasjonalGroupId = env.groups.nasjonal,
+                sykmeldingUtlandGroupId = env.groups.utland,
                 utenlandskOppgaveService = resolve(),
             )
         }

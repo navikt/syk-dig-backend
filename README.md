@@ -42,11 +42,12 @@ or  on windows
 The executable JAR is `build/libs/app.jar`. Run it with `java -jar build/libs/app.jar`
 or use `./gradlew run`. Netty's `EngineMain` loads [application.conf](src/main/resources/application.conf)
 and listens on port 8080 by default (`APPLICATION_PORT`).
-It uses the database, Kafka, Texas, leader election and downstream service
-environment variables defined in [Environment.kt](src/main/kotlin/no/nav/tsm/core/Environment.kt).
-NAIS supplies these in deployment; integration tests use Testcontainers.
+`application.conf` maps NAIS environment variables to Ktor configuration.
+[Environment.kt](src/main/kotlin/no/nav/tsm/core/Environment.kt) reads that configuration
+into typed settings for the application, PostgreSQL, Kafka, authentication and downstream services.
+Integration tests use the same mapping with Testcontainers.
 
-TSM's `EntraAuthConfig` reads `AZURE_OPENID_CONFIG_ISSUER`, `AZURE_OPENID_CONFIG_JWKS_URI`
+TSM's `EntraAuthConfig` receives `AZURE_OPENID_CONFIG_ISSUER`, `AZURE_OPENID_CONFIG_JWKS_URI`
 and `AZURE_APP_CLIENT_ID`. The JWT verifier requires `preferred_username` and `NAVident`.
 Missing groups grant no group-based access.
 

@@ -12,15 +12,17 @@ import no.nav.tsm.core.common.ReceivedSykmelding
 import no.nav.tsm.core.http.DownstreamClientFactory
 import no.nav.tsm.core.http.RETRY_HTTP_CLIENT
 import no.nav.tsm.core.http.configureHttpClient
+import no.nav.tsm.core.initializeEnvironment
 import no.nav.tsm.core.kafka.SykmeldingProducer
 import no.nav.tsm.ktor.auth.texas.Texas
 import no.nav.tsm.ktor.auth.texas.TexasConfiguration
 import org.apache.kafka.clients.producer.Producer
 
 fun Application.configureDependencies() {
+    val config = environment.config
     val env: Environment by dependencies
     dependencies {
-        provide<Environment> { Environment() }
+        provide<Environment> { initializeEnvironment(config) }
         provide<HttpClient> { baseHttpClient() } cleanup { it.engine.cancel() }
         provide<HttpClient>(RETRY_HTTP_CLIENT) {
             resolve<HttpClient>().config { configureHttpClient() }
@@ -29,7 +31,9 @@ fun Application.configureDependencies() {
         provide(Texas::class)
         provide(DownstreamClientFactory::class)
         provide<Producer<String, ReceivedSykmelding>> { env.kafka.producer() }
-        provide<SykmeldingProducer> { SykmeldingProducer(resolve(), env.appName, env.namespace) }
+        provide<SykmeldingProducer> {
+            SykmeldingProducer(resolve(), env.runtime.name, env.runtime.namespace)
+        }
     }
 }
 
