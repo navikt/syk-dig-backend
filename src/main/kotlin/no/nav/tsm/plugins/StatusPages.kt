@@ -13,10 +13,11 @@ import no.nav.tsm.core.exceptions.IkkeTilgangException
 import no.nav.tsm.core.exceptions.NoOppgaveException
 import no.nav.tsm.core.exceptions.SykmelderNotFoundException
 import no.nav.tsm.core.http.DownstreamException
-import no.nav.tsm.core.utils.applog
+import no.nav.tsm.ktor.logger
+
+private val log = logger()
 
 fun Application.configureStatusPages() {
-    val log = applog("no.nav.tsm.plugins.StatusPagesKt")
     install(StatusPages) {
         exception<BadRequestException> { call, cause ->
             log.warn("Bad request", cause)

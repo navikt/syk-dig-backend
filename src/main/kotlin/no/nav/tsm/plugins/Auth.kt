@@ -16,6 +16,8 @@ import java.util.concurrent.TimeUnit
 import no.nav.tsm.core.auth.RequestUser
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 
+internal const val JWT_AUTH = "jwt"
+
 fun Application.configureAuthentication() {
     dependencies {
         provide(EntraAuthConfig::class)
@@ -36,7 +38,7 @@ fun Application.configureAuthentication() {
     }
 
     install(Authentication) {
-        jwt("jwt") {
+        jwt(JWT_AUTH) {
             verifier(jwkProvider, issuer) {
                 withAudience(audience)
                 withClaimPresence("exp")

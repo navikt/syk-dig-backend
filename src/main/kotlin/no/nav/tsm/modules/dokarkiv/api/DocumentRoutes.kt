@@ -2,31 +2,46 @@ package no.nav.tsm.modules.dokarkiv.api
 
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.authenticate
+import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
 import io.ktor.util.escapeHTML
 import java.io.IOException
 import java.util.UUID
 import no.nav.tsm.core.auth.withUser
-import no.nav.tsm.core.utils.applog
+import no.nav.tsm.ktor.logger
 import no.nav.tsm.modules.nasjonal.services.NasjonalOppgaveService
 import no.nav.tsm.modules.saf.PdfLoadingState
 import no.nav.tsm.modules.saf.SafClient
 import no.nav.tsm.modules.tilgangskontroll.OppgaveSecurityService
 import no.nav.tsm.modules.tilgangskontroll.requireAccess
 import no.nav.tsm.modules.utenlandsk.services.SykDigOppgaveService
+import no.nav.tsm.plugins.JWT_AUTH
 
-fun Route.documentRoutes(
+private val log = logger()
+
+internal fun Application.configureDocumentRoutes() {
+    val security: OppgaveSecurityService by dependencies
+    val nasjonal: NasjonalOppgaveService by dependencies
+    val utenlandsk: SykDigOppgaveService by dependencies
+    val saf: SafClient by dependencies
+
+    routing { authenticate(JWT_AUTH) { documentRoutes(security, nasjonal, utenlandsk, saf) } }
+}
+
+private fun Route.documentRoutes(
     security: OppgaveSecurityService,
     nasjonal: NasjonalOppgaveService,
     utenlandsk: SykDigOppgaveService,
     saf: SafClient,
 ) {
-    val log = applog("no.nav.tsm.modules.dokarkiv")
     route("/api/document") {
         get("/nasjonal/{oppgaveId}/{dokumentInfoId}") {
             val oppgaveId = requireNotNull(call.pathParameters["oppgaveId"])

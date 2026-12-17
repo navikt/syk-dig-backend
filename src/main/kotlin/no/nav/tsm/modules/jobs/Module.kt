@@ -1,39 +1,32 @@
 package no.nav.tsm.modules.jobs
 
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.plugins.di.dependencies
-import io.ktor.server.plugins.di.resolve
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import no.nav.tsm.core.Environment
-import no.nav.tsm.core.common.ReceivedSykmelding
 import no.nav.tsm.core.kafka.SYK_DIG_OPPGAVE_TOPIC
-import no.nav.tsm.core.kafka.SykmeldingProducer
 import no.nav.tsm.core.kafka.startConsumer
 import no.nav.tsm.ktor.kafka.consumer.onRecord
 import no.nav.tsm.modules.nasjonal.domain.PapirSmRegistering
-import no.nav.tsm.modules.nasjonal.kafka.NasjonalKafkaService
 import no.nav.tsm.modules.nasjonal.kafka.NasjonalOppgaveListener
-import no.nav.tsm.modules.utenlandsk.domain.CreateSykmeldingKafkaMessage
 import no.nav.tsm.modules.utenlandsk.kafka.DigitaliseringsoppgaveScanning
 import no.nav.tsm.modules.utenlandsk.kafka.MottaOppgaverFraKafka
 import no.nav.tsm.modules.utenlandsk.kafka.OppgaveKafkaAivenRecord
 import no.nav.tsm.modules.utenlandsk.kafka.OppgaveListener
-import org.apache.kafka.clients.producer.Producer
+import no.nav.tsm.modules.utenlandsk.poststed.PoststedCronJob
 
-fun Application.configureKafkaModule(): List<Job> {
+fun Application.configureJobsModule(): List<Job> {
+    val poststedJob: PoststedCronJob by dependencies
+    val jobs = startKafkaConsumers() + launch(Dispatchers.IO) { poststedJob.schedule() }
+    monitor.subscribe(ApplicationStopPreparing) { jobs.forEach { it.cancel() } }
+    return jobs
+}
+
+private fun Application.startKafkaConsumers(): List<Job> {
     val env: Environment by dependencies
-    dependencies {
-        provide<Producer<String, ReceivedSykmelding>> { env.kafka.producer() }
-        provide<Producer<String, CreateSykmeldingKafkaMessage>> { env.kafka.producer() }
-        provide<SykmeldingProducer> { SykmeldingProducer(resolve(), env.appName, env.namespace) }
-        provide(NasjonalKafkaService::class)
-        provide<MottaOppgaverFraKafka> {
-            MottaOppgaverFraKafka(env.cluster, resolve(), resolve(), resolve(), resolve())
-        }
-        provide(NasjonalOppgaveListener::class)
-        provide(OppgaveListener::class)
-    }
-
     val nasjonal: NasjonalOppgaveListener by dependencies
     val oppgave: OppgaveListener by dependencies
     val mottak: MottaOppgaverFraKafka by dependencies

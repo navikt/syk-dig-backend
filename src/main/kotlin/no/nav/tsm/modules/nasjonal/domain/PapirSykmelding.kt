@@ -18,11 +18,11 @@ data class PapirManuellOppgave(
 data class Document(val dokumentInfoId: String, val tittel: String)
 
 data class PapirSmRegistering(
-    val journalpostId: String,
+    override val journalpostId: String,
     val oppgaveId: String?,
     val fnr: String?,
     val aktorId: String?,
-    val dokumentInfoId: String?,
+    override val dokumentInfoId: String?,
     @JsonDeserialize(using = FlexibleOffsetDateTimeDeserializer::class)
     val datoOpprettet: OffsetDateTime?,
     val sykmeldingId: String,
@@ -41,7 +41,7 @@ data class PapirSmRegistering(
     val kontaktMedPasient: KontaktMedPasient?,
     val behandletTidspunkt: LocalDate?,
     val behandler: Behandler?,
-)
+) : JournalpostReferanse
 
 fun PapirSmRegistering.toPapirManuellOppgave(oppgaveid: Int?): PapirManuellOppgave {
     return PapirManuellOppgave(

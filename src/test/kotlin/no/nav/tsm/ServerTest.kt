@@ -19,8 +19,6 @@ import io.ktor.http.contentType
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
-import io.micrometer.prometheusmetrics.PrometheusConfig
-import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -38,21 +36,26 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.yield
 import no.nav.sykdig.generated.types.Navn
+import no.nav.tsm.core.Environment
 import no.nav.tsm.core.auth.currentUser
 import no.nav.tsm.core.db.Database
+import no.nav.tsm.core.http.DownstreamClientFactory
 import no.nav.tsm.core.utils.jsonMapper
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
-import no.nav.tsm.modules.dokarkiv.api.documentRoutes
-import no.nav.tsm.modules.graphql.GraphQLApi
+import no.nav.tsm.modules.dokarkiv.DocumentService
+import no.nav.tsm.modules.dokarkiv.configureDokarkivModule
+import no.nav.tsm.modules.graphql.configureGraphQLModule
 import no.nav.tsm.modules.nasjonal.api.NasjonalOppgaveDataFetcher
 import no.nav.tsm.modules.nasjonal.services.NasjonalOppgaveService
 import no.nav.tsm.modules.saf.PdfLoadingState
 import no.nav.tsm.modules.saf.SafClient
 import no.nav.tsm.modules.tilgangskontroll.OppgaveSecurityService
+import no.nav.tsm.modules.utenlandsk.api.JournalpostDataFetcher
+import no.nav.tsm.modules.utenlandsk.api.UtenlandskOppgaveDataFetcher
+import no.nav.tsm.modules.utenlandsk.poststed.api.AdresseDataFetchers
 import no.nav.tsm.modules.utenlandsk.services.SykDigOppgaveService
 import no.nav.tsm.modules.utenlandsk.services.createDigitalseringsoppgaveDbModel
-import no.nav.tsm.plugins.configureAuthentication
-import no.nav.tsm.plugins.configureServer
+import no.nav.tsm.plugins.*
 import org.junit.jupiter.api.Test
 import org.slf4j.MDC
 
@@ -70,19 +73,39 @@ class ServerTest {
     private val saf = mockk<SafClient>()
     private val fetcher = mockk<NasjonalOppgaveDataFetcher>()
 
-    private fun ApplicationTestBuilder.server() {
+    private fun ApplicationTestBuilder.server(healthy: Boolean = true) {
         application {
             dependencies {
+                provide<Environment> { mockk() }
+                provide<DownstreamClientFactory> { mockk() }
                 provide<EntraAuthConfig> { testEntraConfig() }
                 provide<JwkProvider> { jwks }
+                provide<OppgaveSecurityService> { security }
+                provide<NasjonalOppgaveService> { nasjonal }
+                provide<SykDigOppgaveService> { sykDig }
+                provide<SafClient> { saf }
+                provide<DocumentService> { mockk() }
+                provide<NasjonalOppgaveDataFetcher> { fetcher }
+                provide<UtenlandskOppgaveDataFetcher> { mockk() }
+                provide<JournalpostDataFetcher> { mockk() }
+                provide<AdresseDataFetchers> { mockk() }
             }
             configureAuthentication()
-            val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
-            val api = GraphQLApi(mockk(), fetcher, mockk(), mockk(), mockk())
-            configureServer(registry, api, { true }) {
-                documentRoutes(security, nasjonal, sykDig, saf)
-            }
+            configureMonitoring()
+            configureSerialization()
+            configureStatusPages()
+            configureDokarkivModule()
+            configureGraphQLModule()
+            configureInternalRoutes { healthy }
         }
+    }
+
+    @Test
+    fun `probe reports downtime without requiring an authenticated user`() = testApplication {
+        server(healthy = false)
+        val response = client.get("/internal/health")
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+        assertEquals("DOWN", jsonMapper.readTree(response.bodyAsText()).path("status").asString())
     }
 
     @Test

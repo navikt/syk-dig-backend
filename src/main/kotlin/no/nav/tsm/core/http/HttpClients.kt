@@ -2,9 +2,7 @@ package no.nav.tsm.core.http
 
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
-import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpRequestRetry
-import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.callid.CallId
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
@@ -21,72 +19,16 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.jackson3.jackson
-import io.ktor.server.application.Application
-import io.ktor.server.plugins.di.dependencies
-import io.ktor.server.plugins.di.resolve
 import java.io.IOException
-import kotlinx.coroutines.cancel
-import no.nav.tsm.core.Environment
 import no.nav.tsm.core.ServiceEndpoint
 import no.nav.tsm.core.utils.jsonMapper
-import no.nav.tsm.ktor.auth.texas.Texas
-import no.nav.tsm.ktor.auth.texas.TexasConfiguration
 import no.nav.tsm.ktor.auth.texas.TexasToken
 import no.nav.tsm.ktor.logger
-import no.nav.tsm.modules.dokarkiv.DokarkivClient
-import no.nav.tsm.modules.gosys.OppgaveClient
-import no.nav.tsm.modules.nasjonal.clients.NyRegelClient
-import no.nav.tsm.modules.nasjonal.helsenett.client.HelsenettClient
-import no.nav.tsm.modules.nasjonal.helsenett.client.SmtssClient
-import no.nav.tsm.modules.pdl.client.PdlClient
-import no.nav.tsm.modules.saf.SafClient
-import no.nav.tsm.modules.saf.SafJournalpostGraphQlClient
-import no.nav.tsm.modules.tilgangskontroll.TilgangskontrollOboClient
-import no.nav.tsm.modules.utenlandsk.poststed.LeaderElection
-import no.nav.tsm.modules.utenlandsk.poststed.client.KodeverkClient
 import tools.jackson.databind.JsonNode
 
 internal const val RETRY_HTTP_CLIENT = "RetryHttpClient"
 private val correlationHeaders =
     listOf("Nav-CallId", "Nav-Call-Id", "X-Correlation-ID", "requestId")
-
-fun Application.configureHttpClients() {
-    val env: Environment by dependencies
-    val clients: DownstreamClientFactory by dependencies
-    dependencies {
-        provide<HttpClient> {
-            HttpClient(Apache5) {
-                followRedirects = false
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 20_000
-                    socketTimeoutMillis = 20_000
-                    requestTimeoutMillis = 20_000
-                }
-            }
-        } cleanup { it.engine.cancel() }
-        provide<HttpClient>(RETRY_HTTP_CLIENT) {
-            resolve<HttpClient>().config { configureHttpClient() }
-        }
-        provide<TexasConfiguration> { env.texas }
-        provide(Texas::class)
-        provide(DownstreamClientFactory::class)
-        provide<OppgaveClient> { OppgaveClient(clients.obo(env.oppgave), clients.m2m(env.oppgave)) }
-        provide<SafClient> { SafClient(clients.obo(env.saf)) }
-        provide<SafJournalpostGraphQlClient> {
-            SafJournalpostGraphQlClient(clients.obo(env.saf), clients.m2m(env.saf))
-        }
-        provide<DokarkivClient> { DokarkivClient(clients.obo(env.dokarkiv)) }
-        provide<TilgangskontrollOboClient> {
-            TilgangskontrollOboClient(clients.obo(env.tilgangsmaskin))
-        }
-        provide<PdlClient> { PdlClient(clients.m2m(env.pdl)) }
-        provide<NyRegelClient> { NyRegelClient(clients.m2m(env.syfosmregler)) }
-        provide<HelsenettClient> { HelsenettClient(clients.m2m(env.helsenett)) }
-        provide<SmtssClient> { SmtssClient(clients.m2m(env.smtss)) }
-        provide<KodeverkClient> { KodeverkClient(clients.m2m(env.kodeverk)) }
-        provide<LeaderElection> { LeaderElection(resolve(RETRY_HTTP_CLIENT), env.electorPath) }
-    }
-}
 
 fun HttpClientConfig<*>.configureHttpClient() {
     install(CallId) {

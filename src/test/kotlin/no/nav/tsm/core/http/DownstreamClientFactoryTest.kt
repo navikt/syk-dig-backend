@@ -27,6 +27,7 @@ import no.nav.tsm.core.auth.RequestUser
 import no.nav.tsm.core.utils.jsonMapper
 import no.nav.tsm.ktor.auth.texas.TexasConfiguration
 import no.nav.tsm.ktor.auth.texas.TexasTarget
+import no.nav.tsm.plugins.configureDependencies
 import org.junit.jupiter.api.Test
 
 class DownstreamClientFactoryTest {
@@ -49,7 +50,7 @@ class DownstreamClientFactoryTest {
                     }
                 }
             }
-            configureHttpClients()
+            configureDependencies()
         }
         startApplication()
         return application.dependencies.resolve()

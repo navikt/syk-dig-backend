@@ -9,7 +9,7 @@ plugins {
     id("com.diffplug.spotless") version "8.12.0"
 }
 
-group = "no.nav.sykdig"
+group = "no.nav.tsm"
 version = "1.0.0"
 java.sourceCompatibility = JavaVersion.VERSION_25
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)

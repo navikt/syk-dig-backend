@@ -13,10 +13,6 @@ import graphql.schema.idl.SchemaParser
 import graphql.schema.idl.TypeDefinitionRegistry
 import graphql.schema.idl.TypeRuntimeWiring
 import graphql.schema.idl.TypeRuntimeWiring.newTypeWiring
-import io.ktor.server.request.receive
-import io.ktor.server.response.respond
-import io.ktor.server.routing.Route
-import io.ktor.server.routing.post
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.future.future
@@ -25,7 +21,6 @@ import no.nav.sykdig.generated.DgsConstants.MATRIKKELADRESSE
 import no.nav.sykdig.generated.DgsConstants.MUTATION
 import no.nav.sykdig.generated.DgsConstants.QUERY
 import no.nav.sykdig.generated.DgsConstants.VEGADRESSE
-import no.nav.tsm.core.auth.withUser
 import no.nav.tsm.core.exceptions.ClientException
 import no.nav.tsm.core.utils.jsonMapper
 import no.nav.tsm.modules.dokarkiv.api.DocumentMutation
@@ -39,14 +34,6 @@ data class GraphQLRequest(
     val variables: Map<String, Any?>? = null,
     val operationName: String? = null,
 )
-
-fun Route.graphQLRoute(api: GraphQLApi) {
-    post("/api/graphql") {
-        val request = call.receive<GraphQLRequest>()
-        val result = call.withUser { api.execute(request, call.request.headers["X-Pasient-Fnr"]) }
-        call.respond(result.toSpecification())
-    }
-}
 
 class GraphQLApi(
     private val utenlandsk: UtenlandskOppgaveDataFetcher,
