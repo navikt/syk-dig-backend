@@ -1,6 +1,5 @@
 package no.nav.sykdig.shared.config
 
-import com.auth0.jwk.JwkProvider
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.jackson3.jackson
@@ -19,15 +18,12 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import no.nav.sykdig.shared.exceptions.configureStatusPages
 
 fun Application.configureServer(
-    jwks: JwkProvider,
-    issuer: String,
-    audience: String,
     metrics: PrometheusMeterRegistry,
     graphQL: GraphQLApi,
     healthy: suspend () -> Boolean,
     documents: Route.() -> Unit,
 ) {
-    setupAuth(jwks, issuer, audience)
+    setupAuth()
     install(ContentNegotiation) { jackson {} }
     install(DefaultHeaders) {
         header("X-Frame-Options", "SAMEORIGIN")

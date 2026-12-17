@@ -1,15 +1,11 @@
 package no.nav.sykdig
 
-import com.auth0.jwk.JwkProviderBuilder
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.resolve
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
-import java.net.URI
-import java.time.Duration
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import no.nav.sykdig.dokarkiv.DocumentService
@@ -54,22 +50,14 @@ fun Application.module() {
 }
 
 private fun Application.configureApi(healthy: suspend () -> Boolean) {
-    val env: Environment by dependencies
     val registry: PrometheusMeterRegistry by dependencies
     val api: GraphQLApi by dependencies
     val security: OppgaveSecurityService by dependencies
     val nasjonal: NasjonalOppgaveService by dependencies
     val sykDig: SykDigOppgaveService by dependencies
     val saf: SafClient by dependencies
-    val jwks =
-        JwkProviderBuilder(URI.create(env.jwkKeysUrl).toURL())
-            .cached(10, Duration.ofHours(24))
-            .rateLimited(10, 1, TimeUnit.MINUTES)
-            .build()
 
-    configureServer(jwks, env.jwtIssuer, env.azureAppClientId, registry, api, healthy) {
-        documentRoutes(security, nasjonal, sykDig, saf)
-    }
+    configureServer(registry, api, healthy) { documentRoutes(security, nasjonal, sykDig, saf) }
 }
 
 private fun Application.configureDependencies() {

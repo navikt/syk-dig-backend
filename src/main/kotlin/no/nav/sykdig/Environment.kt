@@ -32,9 +32,6 @@ class Environment(private val values: Map<String, String> = System.getenv()) {
     val databaseUsername = required("DB_USERNAME")
     val databasePassword = required("DB_PASSWORD")
 
-    val jwtIssuer = required("AZURE_OPENID_CONFIG_ISSUER")
-    val jwkKeysUrl = required("AZURE_OPENID_CONFIG_JWKS_URI")
-    val azureAppClientId = required("AZURE_APP_CLIENT_ID")
     val texas =
         TexasConfiguration(
             tokenEndpoint = required("NAIS_TOKEN_ENDPOINT"),

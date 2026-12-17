@@ -14,6 +14,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.micrometer.prometheusmetrics.PrometheusConfig
@@ -45,7 +46,15 @@ import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.tilgangskontroll.OppgaveSecurityService
 import no.nav.sykdig.utenlandsk.services.SykDigOppgaveService
 import no.nav.sykdig.utenlandsk.services.createDigitalseringsoppgaveDbModel
+import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import org.junit.jupiter.api.Test
+
+internal fun testEntraConfig() =
+    EntraAuthConfig().apply {
+        issuer = "issuer"
+        audience = "syk-dig-backend"
+        jwksUri = "https://issuer.invalid/keys"
+    }
 
 class ServerTest {
     private val security = mockk<OppgaveSecurityService>()
@@ -56,16 +65,20 @@ class ServerTest {
 
     private fun ApplicationTestBuilder.server() {
         application {
+            dependencies {
+                provide<EntraAuthConfig> { testEntraConfig() }
+                provide<JwkProvider> { jwks }
+            }
             val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
             val api = GraphQLApi(mockk(), fetcher, mockk(), mockk(), mockk())
-            configureServer(jwks, "issuer", "syk-dig-backend", registry, api, { true }) {
+            configureServer(registry, api, { true }) {
                 documentRoutes(security, nasjonal, sykDig, saf)
             }
         }
     }
 
     @Test
-    fun `API requires an unexpired JWT from the configured issuer for this audience`() =
+    fun `API requires an unexpired JWT for this issuer and audience with a user identity`() =
         testApplication {
             server()
             assertEquals(HttpStatusCode.Unauthorized, client.post("/api/graphql").status)
@@ -78,6 +91,9 @@ class ServerTest {
                     token(audience = "other"),
                     token(issuer = "other"),
                     token(expires = Instant.now().minusSeconds(60)),
+                    token(expires = null),
+                    token(ident = " "),
+                    token(username = " "),
                 )) {
                 val response = client.post("/api/graphql") { bearerAuth(invalid) }
                 assertEquals(HttpStatusCode.Unauthorized, response.status)
@@ -93,6 +109,7 @@ class ServerTest {
                 {
                     yield()
                     val user = currentUser()
+                    assertTrue(user.groups.isEmpty())
                     Navn(
                         fornavn = user.navIdent,
                         mellomnavn = user.username,
@@ -170,17 +187,18 @@ class ServerTest {
 
         private fun token(
             ident: String = "user",
+            username: String = "$ident@example.org",
             issuer: String = "issuer",
             audience: String = "syk-dig-backend",
-            expires: Instant = Instant.now().plusSeconds(120),
+            expires: Instant? = Instant.now().plusSeconds(120),
         ) =
             JWT.create()
                 .withKeyId("test")
                 .withIssuer(issuer)
                 .withAudience(audience)
                 .withClaim("NAVident", ident)
-                .withClaim("preferred_username", "$ident@example.org")
-                .withExpiresAt(expires)
+                .withClaim("preferred_username", username)
+                .apply { expires?.let { withExpiresAt(it) } }
                 .sign(Algorithm.RSA256(keys.public as RSAPublicKey, keys.private as RSAPrivateKey))
     }
 }

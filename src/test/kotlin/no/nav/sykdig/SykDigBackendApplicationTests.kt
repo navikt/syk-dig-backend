@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import no.nav.sykdig.shared.config.kafka.SYK_DIG_OPPGAVE_TOPIC
 import no.nav.sykdig.shared.jsonMapper
 import no.nav.sykdig.utenlandsk.kafka.DigitaliseringsoppgaveScanning
+import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
@@ -60,7 +61,10 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                 }
                 testApplication {
                     environment { config = ApplicationConfig("application.conf") }
-                    application.dependencies { provide<Environment> { env } }
+                    application.dependencies {
+                        provide<Environment> { env }
+                        provide<EntraAuthConfig> { testEntraConfig() }
+                    }
                     startApplication()
                     withTimeout(30_000) {
                         while (oppgaveRepository.getOppgave("42") == null) delay(100)
@@ -102,9 +106,6 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                 put("DB_DATABASE", postgres.databaseName)
                 put("DB_USERNAME", postgres.username)
                 put("DB_PASSWORD", postgres.password)
-                put("AZURE_OPENID_CONFIG_ISSUER", "https://issuer.invalid")
-                put("AZURE_OPENID_CONFIG_JWKS_URI", "https://issuer.invalid/keys")
-                put("AZURE_APP_CLIENT_ID", "test-app")
                 put("NAIS_TOKEN_ENDPOINT", "http://texas/token")
                 put("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas/introspect")
                 put("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange")

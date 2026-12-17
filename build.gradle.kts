@@ -54,6 +54,7 @@ dependencies {
     implementation(ktorLibs.client.apache5)
     implementation(ktorLibs.client.contentNegotiation)
     implementation(tsmKtorLibs.core)
+    implementation(tsmKtorLibs.auth)
     implementation(tsmKtorLibs.kafka)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("com.graphql-java:graphql-java:$graphqlVersion")
