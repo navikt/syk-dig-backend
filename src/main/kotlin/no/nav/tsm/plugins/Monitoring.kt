@@ -4,6 +4,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.metrics.micrometer.MicrometerMetrics
 import io.ktor.server.plugins.callid.CallId
@@ -14,9 +15,12 @@ import io.ktor.server.request.httpMethod
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.Job
+import no.nav.tsm.core.db.Database
 import no.nav.tsm.core.metrics.MetricRegister
 import org.slf4j.event.Level
 
@@ -45,20 +49,33 @@ fun Application.configureMonitoring() {
         registry = metrics
         registerDistributionStatisticConfig = false
     }
-}
 
-fun Application.configureInternalRoutes(healthy: suspend () -> Boolean) {
-    val metrics: PrometheusMeterRegistry by dependencies
+    val jobs: List<Job> by dependencies
+    val db: Database by dependencies
+    fun alive() = jobs.all { it.isActive }
+
     routing {
-        get("/internal/health") {
-            if (healthy()) {
-                call.respond(mapOf("status" to "UP"))
-            } else {
-                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "DOWN"))
+        route("/internal") {
+            get("health/alive") { call.respondHealth(alive()) }
+            for (path in listOf("health/ready", "health")) {
+                get(path) { call.respondHealth(alive() && db.isHealthy()) }
+            }
+            for (path in listOf("metrics", "prometheus")) {
+                get(path) {
+                    call.respondText(
+                        metrics.scrape(),
+                        ContentType.parse("text/plain; version=0.0.4"),
+                    )
+                }
             }
         }
-        get("/internal/prometheus") {
-            call.respondText(metrics.scrape(), ContentType.parse("text/plain; version=0.0.4"))
-        }
+    }
+}
+
+private suspend fun ApplicationCall.respondHealth(healthy: Boolean) {
+    if (healthy) {
+        respond(mapOf("status" to "UP"))
+    } else {
+        respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "DOWN"))
     }
 }

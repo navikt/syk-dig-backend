@@ -18,11 +18,11 @@ import no.nav.tsm.modules.utenlandsk.kafka.OppgaveKafkaAivenRecord
 import no.nav.tsm.modules.utenlandsk.kafka.OppgaveListener
 import no.nav.tsm.modules.utenlandsk.poststed.PoststedCronJob
 
-fun Application.configureJobsModule(): List<Job> {
+fun Application.configureJobsModule() {
     val poststedJob: PoststedCronJob by dependencies
     val jobs = startKafkaConsumers() + launch(Dispatchers.IO) { poststedJob.schedule() }
+    dependencies { provide<List<Job>> { jobs } }
     monitor.subscribe(ApplicationStopPreparing) { jobs.forEach { it.cancel() } }
-    return jobs
 }
 
 private fun Application.startKafkaConsumers(): List<Job> {

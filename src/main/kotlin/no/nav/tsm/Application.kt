@@ -20,7 +20,7 @@ fun Application.module() {
     configureDependencies()
     configureMonitoring()
     configureAuthentication()
-    val db = configureDatabase()
+    configureDatabase()
     configureSerialization()
     configureStatusPages()
 
@@ -32,7 +32,5 @@ fun Application.module() {
     configureTilgangskontrollModule()
     configureDokarkivModule()
     configureGraphQLModule()
-
-    val jobs = configureJobsModule()
-    configureInternalRoutes { jobs.all { it.isActive } && db.isHealthy() }
+    configureJobsModule()
 }

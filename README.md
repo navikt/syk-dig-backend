@@ -58,14 +58,23 @@ the target cluster for calls from GCP to FSS.
 
 Ktor uses `Traceparent` or `X-Request-Id` for the log field `x_request_id` and forwards
 it as `Nav-CallId` on authenticated downstream requests without an explicit correlation ID.
+JSON logs also include `trace_id` and `span_id` when provided by OpenTelemetry.
 
 Kafka consumers use TSM's typed `onRecord` handlers. The application keeps its own
 polling loop to preserve each group's `none` or `latest` offset reset policy and
-commit offsets only after successful handling.
+commit offsets only after successful handling. Client IDs use `NAIS_POD_NAME` (falling
+back to `NAIS_APP_NAME`) and the group or topic. The `source-app` and `source-namespace`
+headers identify the application and namespace, not the pod.
 
 `POST /api/graphql` and `GET /api/document/...` require a bearer token. The health
 probe (`/internal/health`), Prometheus metrics (`/internal/prometheus`) and GraphQL
 schema (`/schema.json`) are public.
+
+The service also exposes the standard TSM monitoring paths:
+
+* `/internal/health/alive` checks that the Kafka consumers and postcode job are running.
+* `/internal/health/ready` also checks PostgreSQL, just like `/internal/health`.
+* `/internal/metrics` exposes the same Prometheus registry as `/internal/prometheus`.
 
 #### Creating a docker image
 Creating a docker image should be as simple as

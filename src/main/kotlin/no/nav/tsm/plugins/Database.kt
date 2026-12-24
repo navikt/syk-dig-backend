@@ -5,7 +5,7 @@ import io.ktor.server.plugins.di.dependencies
 import no.nav.tsm.core.Environment
 import no.nav.tsm.core.db.Database
 
-fun Application.configureDatabase(): Database {
+fun Application.configureDatabase() {
     val env: Environment by dependencies
     val postgres = env.postgres
     dependencies {
@@ -13,5 +13,4 @@ fun Application.configureDatabase(): Database {
     }
     val db: Database by dependencies
     db.flyway.migrate()
-    return db
 }

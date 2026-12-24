@@ -103,8 +103,12 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                         "UP",
                         jsonMapper.readTree(health.bodyAsText()).path("status").asString(),
                     )
-                    val metrics = client.get("/internal/prometheus").bodyAsText()
-                    assertTrue(metrics.contains("sykdigbackend_mottatt_oppgave_counter_total 1.0"))
+                    for (path in listOf("/internal/prometheus", "/internal/metrics")) {
+                        val metrics = client.get(path).bodyAsText()
+                        assertTrue(
+                            metrics.contains("sykdigbackend_mottatt_oppgave_counter_total 1.0")
+                        )
+                    }
                     val schema = jsonMapper.readTree(client.get("/schema.json").bodyAsText())
                     assertEquals("Query", schema.at("/data/__schema/queryType/name").asString())
                 }

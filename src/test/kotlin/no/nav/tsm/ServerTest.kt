@@ -30,6 +30,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -66,11 +67,16 @@ class ServerTest {
     private val sykDig = mockk<SykDigOppgaveService>()
     private val saf = mockk<SafClient>()
     private val fetcher = mockk<NasjonalOppgaveDataFetcher>()
+    private val database = mockk<Database>(relaxUnitFun = true)
+    private val worker = Job()
 
     private fun ApplicationTestBuilder.server(healthy: Boolean = true) {
+        coEvery { database.isHealthy() } returns healthy
         application {
             dependencies {
                 provide<Environment> { initializeEnvironment(testApplicationConfig()) }
+                provide<Database> { database }
+                provide<List<Job>> { listOf(worker) }
                 provide<DownstreamClientFactory> { mockk() }
                 provide<JwkProvider> { jwks }
                 provide<OppgaveSecurityService> { security }
@@ -83,23 +89,37 @@ class ServerTest {
                 provide<JournalpostDataFetcher> { mockk() }
                 provide<AdresseDataFetchers> { mockk() }
             }
-            configureAuthentication()
             configureMonitoring()
+            configureAuthentication()
             configureSerialization()
             configureStatusPages()
             configureDokarkivModule()
             configureGraphQLModule()
-            configureInternalRoutes { healthy }
         }
     }
 
     @Test
     fun `probe reports downtime without requiring an authenticated user`() = testApplication {
         server(healthy = false)
+        assertEquals(HttpStatusCode.OK, client.get("/internal/health/alive").status)
+        coVerify(exactly = 0) { database.isHealthy() }
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.get("/internal/health/ready").status)
         val response = client.get("/internal/health")
         assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
         assertEquals("DOWN", jsonMapper.readTree(response.bodyAsText()).path("status").asString())
     }
+
+    @Test
+    fun `stopped workers fail liveness, readiness and the existing health probe`() =
+        testApplication {
+            server()
+            assertEquals(HttpStatusCode.OK, client.get("/internal/health/ready").status)
+            worker.cancel()
+            for (path in
+                listOf("/internal/health/alive", "/internal/health/ready", "/internal/health")) {
+                assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path).status)
+            }
+        }
 
     @Test
     fun `incomplete Entra configuration stops startup before database migrations`() {
