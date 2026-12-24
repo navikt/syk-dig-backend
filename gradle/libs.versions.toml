@@ -1,0 +1,50 @@
+[versions]
+jvmVersion = "25"
+kotlin = "2.4.21"
+ktfmt = "0.59"
+flyway = "12.11.0"
+syfoXml = "2.0.1"
+testcontainers = "2.0.5"
+
+[libraries]
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
+graphql-java = { module = "com.graphql-java:graphql-java", version = "26.1" }
+graphql-extended-scalars = { module = "com.graphql-java:graphql-java-extended-scalars", version = "24.1" }
+graphql-error-types = { module = "com.netflix.graphql.dgs:graphql-error-types", version = "12.1.1" }
+jackson-kotlin = { module = "tools.jackson.module:jackson-module-kotlin", version = "3.2.2" }
+
+micrometer-prometheus = { module = "io.micrometer:micrometer-registry-prometheus", version = "1.18.0" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version = "1.6.6" }
+logback-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version = "9.0" }
+otel-annotations = { module = "io.opentelemetry.instrumentation:opentelemetry-instrumentation-annotations", version = "2.34.0" }
+
+postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
+hikari = { module = "com.zaxxer:HikariCP", version = "7.1.0" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgres = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+kafka-client = { module = "org.apache.kafka:kafka-clients", version = "4.4.0" }
+
+tsm-diagnoser = { module = "no.nav.tsm:diagnoser", version = "2026.1.13" }
+syfo-xmlfellesformat = { module = "no.nav.helse.xml:xmlfellesformat", version.ref = "syfoXml" }
+syfo-sm2013 = { module = "no.nav.helse.xml:sm2013", version.ref = "syfoXml" }
+syfo-kith-hodemelding = { module = "no.nav.helse.xml:kith-hodemelding", version.ref = "syfoXml" }
+jaxb-api = { module = "javax.xml.bind:jaxb-api", version = "2.3.1" }
+jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version = "2.4.0-b180830.0438" }
+jaxb-activation = { module = "javax.activation:activation", version = "1.1.1" }
+jaxb-time-adapters = { module = "com.migesok:jaxb-java-time-adapters", version = "1.1.3" }
+
+testcontainers-core = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainers-kafka = { module = "org.testcontainers:testcontainers-kafka", version.ref = "testcontainers" }
+mockk = { module = "io.mockk:mockk", version = "1.14.12" }
+kluent = { module = "org.amshove.kluent:kluent", version = "1.73" }
+mockito-kotlin = { module = "org.mockito.kotlin:mockito-kotlin", version = "6.4.0" }
+junit-bom = { module = "org.junit:junit-bom", version = "6.1.3" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+dgs-codegen = { id = "com.netflix.dgs.codegen", version = "8.6.0" }
+shadow = { id = "com.gradleup.shadow", version = "9.6.1" }
+spotless = { id = "com.diffplug.spotless", version = "8.12.0" }

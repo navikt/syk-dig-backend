@@ -1,0 +1,32 @@
+package no.nav.tsm.core.kafka
+
+import no.nav.tsm.core.common.ReceivedSykmelding
+import no.nav.tsm.ktor.logger
+import org.apache.kafka.clients.producer.Producer
+import org.apache.kafka.clients.producer.ProducerRecord
+
+class SykmeldingProducer(
+    private val kafkaProducer: Producer<String, ReceivedSykmelding>,
+    private val appName: String,
+    private val namespace: String,
+) {
+    private final val SOURCE_NAMESPACE = "source-namespace"
+    private final val SOURCE_APP = "source-app"
+
+    private val log = logger()
+
+    fun send(receivedSykmelding: ReceivedSykmelding) {
+        val record =
+            ProducerRecord(
+                OK_SYKMELDING_TOPIC,
+                receivedSykmelding.sykmelding.id,
+                receivedSykmelding,
+            )
+        record.headers().add(SOURCE_NAMESPACE, namespace.toByteArray())
+        record.headers().add(SOURCE_APP, appName.toByteArray())
+        kafkaProducer.send(record).get()
+        log.info(
+            "Sykmelding sendt to kafka topic $OK_SYKMELDING_TOPIC sykmelding id ${receivedSykmelding.sykmelding.id}"
+        )
+    }
+}
