@@ -89,7 +89,20 @@ tasks {
 
     shadowJar {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
-        mergeServiceFiles {}
+        mergeServiceFiles()
+        val mergedMetadata = listOf(
+            "META-INF/LICENSE",
+            "META-INF/LICENSE.txt",
+            "META-INF/NOTICE",
+            "META-INF/NOTICE.txt",
+            "META-INF/DEPENDENCIES",
+            "META-INF/io.netty.versions.properties",
+        )
+        mergedMetadata.forEach { append(it) }
+        filesNotMatching(mergedMetadata + listOf("META-INF/services/**", "META-INF/*.kotlin_module")) {
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+        }
+        failOnDuplicateEntries = true
         archiveFileName.set("app.jar")
         isZip64 = true
     }
