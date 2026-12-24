@@ -5,11 +5,13 @@ import no.nav.tsm.core.kafka.AivenKafkaConfig
 import no.nav.tsm.ktor.auth.entra.EntraAuthConfig
 import no.nav.tsm.ktor.auth.texas.TexasConfiguration
 import no.nav.tsm.ktor.auth.texas.TexasTarget
+import no.nav.tsm.ktor.nais.RuntimeCluster
 
-class RuntimeConfig(
+class Runtime(
+    val env: RuntimeCluster,
     val name: String,
+    val appName: String,
     val namespace: String,
-    val cluster: String,
     val electorPath: String,
 )
 
@@ -32,7 +34,7 @@ class ExternalApi(
 )
 
 class Environment(
-    val runtime: RuntimeConfig,
+    val runtime: Runtime,
     val postgres: PostgresConfig,
     val kafka: AivenKafkaConfig,
     val topics: KafkaTopics,
@@ -44,18 +46,21 @@ class Environment(
 )
 
 fun initializeEnvironment(config: ApplicationConfig): Environment {
+    val cluster = config.required("app.runtime")
+    val runtime =
+        Runtime(
+            env = RuntimeCluster.entries.find { it.nais == cluster } ?: RuntimeCluster.LOCAL,
+            name = config.required("app.name"),
+            appName = config.required("app.appName"),
+            namespace = config.required("app.namespace"),
+            electorPath = config.required("app.electorPath"),
+        )
     val host = config.required("postgres.host")
     val port = config.required("postgres.port")
     val database = config.required("postgres.database")
 
     return Environment(
-        runtime =
-            RuntimeConfig(
-                name = config.required("app.name"),
-                namespace = config.required("app.namespace"),
-                cluster = config.required("app.runtime"),
-                electorPath = config.required("app.electorPath"),
-            ),
+        runtime = runtime,
         postgres =
             PostgresConfig(
                 jdbc =
@@ -65,6 +70,7 @@ fun initializeEnvironment(config: ApplicationConfig): Environment {
             ),
         kafka =
             AivenKafkaConfig(
+                clientId = runtime.name,
                 kafkaBrokers = config.required("kafka.brokers"),
                 kafkaSecurityProtocol = config.property("kafka.securityProtocol").getString(),
                 kafkaTruststorePath = config.property("kafka.truststorePath").getString(),

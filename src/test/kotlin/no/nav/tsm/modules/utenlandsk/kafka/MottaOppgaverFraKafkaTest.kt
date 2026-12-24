@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import no.nav.tsm.IntegrationTest
 import no.nav.tsm.core.metrics.MetricRegister
+import no.nav.tsm.ktor.nais.RuntimeCluster
 import no.nav.tsm.modules.saf.domain.DokumentMedTittel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -14,7 +15,7 @@ import org.mockito.kotlin.mock
 class MottaOppgaverFraKafkaTest : IntegrationTest() {
     private val mottaOppgaverFraKafka =
         MottaOppgaverFraKafka(
-            "dev-gcp",
+            RuntimeCluster.DEV,
             oppgaveRepository,
             MetricRegister(SimpleMeterRegistry()),
             mock(),

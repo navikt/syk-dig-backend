@@ -4,7 +4,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 import no.nav.tsm.core.metrics.MetricRegister
-import no.nav.tsm.core.utils.applog
+import no.nav.tsm.ktor.logger
+import no.nav.tsm.ktor.nais.RuntimeCluster
 import no.nav.tsm.modules.gosys.OppgaveClient
 import no.nav.tsm.modules.gosys.domain.GetOppgaveResponse
 import no.nav.tsm.modules.gosys.domain.OppdaterOppgaveRequest
@@ -16,13 +17,13 @@ import no.nav.tsm.modules.utenlandsk.mapping.toOppgaveDbModel
 const val NAV_OPPFOLGNING_UTLAND = "0393"
 
 class MottaOppgaverFraKafka(
-    private val cluster: String,
+    private val cluster: RuntimeCluster,
     private val oppgaveRepository: OppgaveRepository,
     private val metricRegister: MetricRegister,
     private val oppgaveClient: OppgaveClient,
     private val safJournalpostService: SafJournalpostService,
 ) {
-    val logger = applog()
+    private val logger = logger()
 
     suspend fun behandleOppgave(oppgaveKafkaAivenRecord: OppgaveKafkaAivenRecord) {
         val sykmeldingId = UUID.randomUUID().toString()
@@ -40,7 +41,7 @@ class MottaOppgaverFraKafka(
             logger.info(
                 "Utenlandsk sykmelding: OppgaveId $oppgaveId, journalpostId ${oppgave.journalpostId}"
             )
-            if (oppgave.erTildeltNavOppfolgningUtland() || cluster == "dev-gcp") {
+            if (oppgave.erTildeltNavOppfolgningUtland() || cluster == RuntimeCluster.DEV) {
                 val dokumenter =
                     safJournalpostService.getDokumenterM2m(
                         journalpostId = oppgave.journalpostId,

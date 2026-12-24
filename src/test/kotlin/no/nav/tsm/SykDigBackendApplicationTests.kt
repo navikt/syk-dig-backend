@@ -40,6 +40,7 @@ class SykDigBackendApplicationTests : IntegrationTest() {
         ConfluentKafkaContainer("confluentinc/cp-kafka:8.1.0").use { kafka ->
             kafka.start()
             val appConfig = testApplicationConfig {
+                put("NAIS_POD_NAME", "syk-dig-backend-test-pod")
                 put("DB_HOST", postgres.host)
                 put("DB_PORT", postgres.firstMappedPort.toString())
                 put("DB_DATABASE", postgres.databaseName)
@@ -70,7 +71,7 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                 val id = UUID.randomUUID().toString()
                 val record =
                     DigitaliseringsoppgaveScanning("42", "fnr", "12", "34", emptyList(), "UTLAND")
-                env.kafka.producer<DigitaliseringsoppgaveScanning>().use {
+                env.kafka.producer<DigitaliseringsoppgaveScanning>(SYK_DIG_OPPGAVE_TOPIC).use {
                     it.send(ProducerRecord(SYK_DIG_OPPGAVE_TOPIC, id, record)).get()
                 }
                 testApplication {
@@ -89,6 +90,13 @@ class SykDigBackendApplicationTests : IntegrationTest() {
                         }
                     }
                     assertEquals(id, oppgaveRepository.getOppgave("42")?.sykmeldingId.toString())
+                    val group = "syk-dig-backend-consumer"
+                    val consumer =
+                        admin.describeConsumerGroups(listOf(group)).all().get().getValue(group)
+                    assertEquals(
+                        "syk-dig-backend-test-pod-$group",
+                        consumer.members().single().clientId(),
+                    )
                     val health = client.get("/internal/health")
                     assertEquals(HttpStatusCode.OK, health.status)
                     assertEquals(

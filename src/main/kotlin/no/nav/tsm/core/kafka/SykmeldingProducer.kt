@@ -1,6 +1,7 @@
 package no.nav.tsm.core.kafka
 
 import no.nav.tsm.core.common.ReceivedSykmelding
+import no.nav.tsm.ktor.logger
 import org.apache.kafka.clients.producer.Producer
 import org.apache.kafka.clients.producer.ProducerRecord
 
@@ -12,7 +13,7 @@ class SykmeldingProducer(
     private final val SOURCE_NAMESPACE = "source-namespace"
     private final val SOURCE_APP = "source-app"
 
-    private final val log = org.slf4j.LoggerFactory.getLogger(SykmeldingProducer::class.java)
+    private val log = logger()
 
     fun send(receivedSykmelding: ReceivedSykmelding) {
         val record =

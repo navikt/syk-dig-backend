@@ -12,8 +12,10 @@ import org.apache.kafka.common.serialization.StringSerializer
 
 const val SYK_DIG_OPPGAVE_TOPIC = "teamsykmelding.syk-dig-oppgave"
 const val OK_SYKMELDING_TOPIC = "teamsykmelding.ok-sykmelding"
+const val OPPRETT_SYKMELDING_TOPIC = "teamsykmelding.opprett-sykmelding"
 
 class AivenKafkaConfig(
+    private val clientId: String,
     kafkaBrokers: String,
     kafkaSecurityProtocol: String,
     kafkaTruststorePath: String,
@@ -34,10 +36,11 @@ class AivenKafkaConfig(
             SslConfigs.SSL_KEY_PASSWORD_CONFIG to kafkaCredstorePassword,
         )
 
-    fun <T> producer() =
+    fun <T> producer(topic: String) =
         KafkaProducer<String, T>(
             common +
                 mapOf(
+                    ProducerConfig.CLIENT_ID_CONFIG to "$clientId-$topic",
                     ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG to StringSerializer::class.java,
                     ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG to
                         JacksonKafkaSerializer::class.java,
@@ -51,6 +54,7 @@ class AivenKafkaConfig(
         KafkaConsumer<String, ByteArray?>(
             common +
                 mapOf(
+                    ConsumerConfig.CLIENT_ID_CONFIG to "$clientId-$groupId",
                     ConsumerConfig.GROUP_ID_CONFIG to groupId,
                     ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to autoOffsetReset,
                     ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
